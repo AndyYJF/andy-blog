@@ -1,7 +1,11 @@
 /**
  * Joe editor hook: replace HyperDown.makeHtml with the Astro preview renderer.
  */
-import { PREVIEW_THEME_KEY, previewThemeFromStorage, renderAstroPreview } from '../lib/cms-preview-render.js';
+import {
+  PREVIEW_THEME_KEY,
+  previewThemeFromStorage,
+  renderAstroPreview,
+} from '../lib/cms-preview-render.js';
 
 const THEME_KEY = PREVIEW_THEME_KEY;
 
@@ -89,14 +93,16 @@ async function runMermaid(preview) {
     blocks.map(async (block, index) => {
       if (block.dataset.rendered === '1') return;
       const source = block.textContent || '';
+      let wrap;
       try {
         const id = `astro-preview-mmd-${Date.now()}-${index}`;
-        const { svg } = await mermaid.render(id, source);
-        const wrap = document.createElement('div');
+        wrap = document.createElement('div');
         wrap.className = 'beoe astro-preview-mermaid-svg';
-        wrap.innerHTML = svg;
         block.replaceWith(wrap);
+        const { svg } = await mermaid.render(id, source, wrap);
+        wrap.innerHTML = svg;
       } catch {
+        wrap?.replaceWith(block);
         block.dataset.rendered = 'error';
       }
     }),
@@ -127,9 +133,8 @@ function bindThemeClicks() {
   if (window.__andyAstroPreviewClicks) return;
   window.__andyAstroPreviewClicks = true;
   document.addEventListener('click', (event) => {
-    const button = event.target instanceof Element
-      ? event.target.closest('[data-astro-preview-theme]')
-      : null;
+    const button =
+      event.target instanceof Element ? event.target.closest('[data-astro-preview-theme]') : null;
     if (!button) return;
     event.preventDefault();
     const next = currentTheme() === 'dark' ? 'light' : 'dark';

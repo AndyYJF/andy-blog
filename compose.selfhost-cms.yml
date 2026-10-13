@@ -1,0 +1,83 @@
+# Opt-in self-hosted CMS. Prepare only until production scope is authorized.
+name: andy-selfhost-cms
+x-cms-image: &cms-image
+  build:
+    context: .
+    dockerfile: docker/cms/Dockerfile
+  image: andy-blog-cms:${CMS_IMAGE_TAG:?set immutable source revision}
+x-cms-db: &cms-db
+  CMS_DB_HOST: ${CMS_DB_HOST:?set isolated CMS DB host}
+  CMS_DB_PORT: ${CMS_DB_PORT:-3306}
+  CMS_DB_NAME: ${CMS_DB_NAME:?set CMS database}
+services:
+  cms:
+    <<: *cms-image
+    restart: unless-stopped
+    ports: ['127.0.0.1:${CMS_LOCAL_PORT:-8371}:4317']
+    environment:
+      <<: *cms-db
+      CMS_DB_USER: ${CMS_APP_DB_USER:?set DML-only CMS application user}
+      CMS_DB_PASSWORD: ${CMS_APP_DB_PASSWORD:?set CMS application password}
+      CMS_ORIGIN: ${CMS_ORIGIN:?set dedicated HTTPS origin}
+      CMS_RP_ID: ${CMS_RP_ID:?set exact CMS hostname}
+      CMS_COMPAT_AUTHOR_ID: ${CMS_COMPAT_AUTHOR_ID:?confirm existing Typecho owner UID for newly authored content}
+      CMS_TOTP_KEY: ${CMS_TOTP_KEY:?set independent 32-byte base64 key}
+      CMS_BUILD_STATUS_URL: ${CMS_BUILD_STATUS_URL:-}
+      CMS_FORMAL_PREVIEW_ENDPOINT: ${CMS_FORMAL_PREVIEW_ENDPOINT:?set independent signed preview endpoint}
+      CMS_FORMAL_PREVIEW_ORIGIN: ${CMS_FORMAL_PREVIEW_ORIGIN:?set exact preview origin}
+      CMS_FORMAL_PREVIEW_SECRET_FILE: /run/secrets/preview
+      CMS_MEDIA_API_URL: ${CMS_MEDIA_API_URL:-}
+      CMS_MEDIA_PUBLIC_ORIGIN: ${CMS_MEDIA_PUBLIC_ORIGIN:-}
+      CMS_MEDIA_TOKEN: ${CMS_MEDIA_TOKEN:-}
+    volumes:
+      - '${CMS_FORMAL_PREVIEW_SECRET_FILE:?set private preview secret file}:/run/secrets/preview:ro'
+      - '${CMS_DATA_DIR:?set live control-tree route metadata directory}:/app/data:ro'
+    networks: [onepanel]
+    security_opt: ['no-new-privileges:true']
+    read_only: true
+    tmpfs: ['/tmp:size=64m,mode=1777']
+    mem_limit: 768m
+  publish-outbox:
+    <<: *cms-image
+    profiles: [publication]
+    restart: unless-stopped
+    command: ['node', 'cms/bin/publish-outbox.mjs', '--watch']
+    environment:
+      <<: *cms-db
+      CMS_DB_USER: ${CMS_OUTBOX_DB_USER:?set scoped outbox user}
+      CMS_DB_PASSWORD: ${CMS_OUTBOX_DB_PASSWORD:?set outbox password}
+      CONTENT_SOURCE: cms
+      CMS_PUBLICATION_ENABLED: ${CMS_PUBLICATION_ENABLED:-0}
+      CMS_REBUILD_URL: ${CMS_REBUILD_URL:?set signed rebuild endpoint}
+      CMS_REBUILD_SECRET_FILE: /run/secrets/rebuild
+    volumes: ['${CMS_REBUILD_SECRET_FILE:?set rebuild secret file}:/run/secrets/rebuild:ro']
+    networks: [onepanel]
+    security_opt: ['no-new-privileges:true']
+    read_only: true
+    mem_limit: 192m
+  i18n-worker:
+    profiles: [translation]
+    build:
+      context: .
+      dockerfile: docker/i18n-worker/Dockerfile
+    restart: unless-stopped
+    environment:
+      DB_HOST: ${CMS_DB_HOST:?}
+      DB_PORT: ${CMS_DB_PORT:-3306}
+      DB_NAME: ${CMS_DB_NAME:?}
+      DB_USER: ${CMS_WORKER_DB_USER:?set scoped translation worker user}
+      DB_PASSWORD: ${CMS_WORKER_DB_PASSWORD:?set worker password}
+      DB_PREFIX: cms_
+      KIMI_BASE_URL: ${KIMI_BASE_URL:-https://api.moonshot.cn/v1}
+      KIMI_MODEL: ${KIMI_MODEL:?set model}
+      KIMI_API_KEY_FILE: /run/secrets/kimi
+      WEBHOOK_SECRET_FILE: /run/secrets/rebuild
+    volumes:
+      - '${KIMI_API_KEY_FILE:?set existing Kimi secret file}:/run/secrets/kimi:ro'
+      - '${CMS_REBUILD_SECRET_FILE:?}:/run/secrets/rebuild:ro'
+    networks: [onepanel]
+    security_opt: ['no-new-privileges:true']
+networks:
+  onepanel:
+    external: true
+    name: ${ONEPANEL_NETWORK:-1panel-network}

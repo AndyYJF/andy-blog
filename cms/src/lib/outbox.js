@@ -1,0 +1,119 @@
+import fs from 'node:fs/promises';
+import crypto from 'node:crypto';
+import { transaction, requireAuthoring, HttpError } from './db.js';
+import { unixNow } from './security.js';
+export async function claimPublish(db, owner, { leaseSeconds = 60 } = {}) {
+  return transaction(db, async (conn) => {
+    await requireAuthoring(conn);
+    await conn.query(
+      "UPDATE cms_publish_outbox SET status=IF(attempts>=max_attempts,'failed','pending'),lease_owner=NULL,lease_until=NULL,updated_at=UNIX_TIMESTAMP() WHERE status='sending' AND lease_until<=UNIX_TIMESTAMP()",
+    );
+    const [[event]] = await conn.query(
+      "SELECT * FROM cms_publish_outbox WHERE status='pending' AND next_retry_at<=UNIX_TIMESTAMP() AND attempts<max_attempts ORDER BY event_id LIMIT 1 FOR UPDATE SKIP LOCKED",
+    );
+    if (!event) return null;
+    await conn.query(
+      "UPDATE cms_publish_outbox SET status='sending',lease_owner=?,lease_until=?,attempts=attempts+1,updated_at=UNIX_TIMESTAMP() WHERE event_id=?",
+      [owner, unixNow() + leaseSeconds, event.event_id],
+    );
+    return { ...event, lease_owner: owner, attempts: Number(event.attempts) + 1 };
+  });
+}
+export async function finishPublish(db, event, { accepted = false, error = '' } = {}) {
+  const next = unixNow() + Math.min(3600, 10 * 2 ** Math.min(Number(event.attempts), 9)),
+    status = accepted
+      ? 'accepted'
+      : Number(event.attempts) >= Number(event.max_attempts)
+        ? 'failed'
+        : 'pending';
+  const [r] = await db.query(
+    "UPDATE cms_publish_outbox SET status=?,lease_owner=NULL,lease_until=NULL,next_retry_at=?,last_error=?,updated_at=UNIX_TIMESTAMP() WHERE event_id=? AND status='sending' AND lease_owner=? AND lease_until>UNIX_TIMESTAMP()",
+    [
+      status,
+      next,
+      accepted ? null : String(error).slice(0, 500),
+      event.event_id,
+      event.lease_owner,
+    ],
+  );
+  return r.affectedRows === 1;
+}
+export async function sendPublish(event, { url, secret, fetchImpl = fetch, timeout = 5000 }) {
+  const endpoint = new URL(url);
+  if (
+    endpoint.username ||
+    endpoint.password ||
+    (endpoint.protocol !== 'https:' &&
+      !(endpoint.protocol === 'http:' && ['127.0.0.1', 'localhost'].includes(endpoint.hostname)))
+  )
+    throw new Error('rebuild URL must use HTTPS or loopback without URL credentials');
+  if (typeof secret !== 'string' || secret.length < 32)
+    throw new Error('rebuild signing secret missing or too short');
+  const raw = JSON.stringify({
+      event: 'cms-content-changed',
+      ts: unixNow(),
+      nonce: crypto.randomBytes(16).toString('hex'),
+      cms: { eventId: String(event.event_id), changeId: String(event.change_id) },
+    }),
+    signature = `sha256=${crypto.createHmac('sha256', secret).update(raw).digest('hex')}`;
+  const response = await fetchImpl(endpoint, {
+    method: 'POST',
+    redirect: 'error',
+    headers: { 'Content-Type': 'application/json', 'X-Signature': signature },
+    body: raw,
+    signal: AbortSignal.timeout(timeout),
+  });
+  if (response.status !== 202) throw new Error(`rebuild HTTP ${response.status}`);
+  const reader = response.body.getReader();
+  let size = 0,
+    parts = [];
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.length;
+    if (size > 16384) {
+      await reader.cancel();
+      throw new Error('rebuild response too large');
+    }
+    parts.push(value);
+  }
+  const data = JSON.parse(Buffer.concat(parts).toString());
+  if (data.accepted !== true || !['pending', 'dirty'].includes(data.mode))
+    throw new Error('rebuild acceptance protocol mismatch');
+  return data;
+}
+export async function dispatchPublish(db, config) {
+  const owner = crypto.randomUUID(),
+    event = await claimPublish(db, owner);
+  if (!event) return { sent: false };
+  try {
+    await sendPublish(event, config);
+    return {
+      sent: true,
+      accepted: await finishPublish(db, event, { accepted: true }),
+      eventId: String(event.event_id),
+    };
+  } catch (e) {
+    await finishPublish(db, event, { error: e.message });
+    return { sent: true, accepted: false, eventId: String(event.event_id) };
+  }
+}
+export async function retryPublish(db, eventId) {
+  if (!/^[1-9]\d*$/.test(String(eventId))) throw new HttpError(400, '事件 ID 无效');
+  return transaction(db, async (conn) => {
+    await requireAuthoring(conn);
+    const [r] = await conn.query(
+      "UPDATE cms_publish_outbox SET status='pending',attempts=0,next_retry_at=UNIX_TIMESTAMP(),last_error=NULL WHERE event_id=? AND status='failed'",
+      [eventId],
+    );
+    return { changed: r.affectedRows === 1 };
+  });
+}
+export async function publishConfig(env = process.env) {
+  if (env.CONTENT_SOURCE !== 'cms' || env.CMS_PUBLICATION_ENABLED !== '1')
+    throw new Error('publishing requires CONTENT_SOURCE=cms and CMS_PUBLICATION_ENABLED=1');
+  return {
+    url: env.CMS_REBUILD_URL,
+    secret: (await fs.readFile(env.CMS_REBUILD_SECRET_FILE, 'utf8')).trim(),
+  };
+}

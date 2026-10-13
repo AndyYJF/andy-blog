@@ -1,0 +1,78 @@
+# CMS 本地运行与接口
+
+2026-10-13。当前生产明确使用 CMS 来源；旧 Typecho 停止并保留回迁数据。CMS 在独立 `cms/` 中运行；迁移、写作和发布配置都需要明确选择目标，默认不会向生产发送构建请求。
+
+## 环境与启动
+
+Node >=22.12；本次实测 Node24.16.0、MySQL8.4.11、CMS Astro7.3.8。访客站 Astro7.1.6 的锁文件未升级。使用 Git Bash，把命令保存成脚本再运行。
+
+安装根目录、`astro/`、`cms/` 三份锁文件对应依赖。CMS interactive 渲染直接使用仓库内主站管线，因此 `CMS_REPOSITORY_ROOT` 必须指向包含 scripts/data/astro 的完整代码树，不能只复制 cms/dist。离线构建用 `npm --prefix cms run build`，启动用 `npm --prefix cms start`。CMS 开发入口是 `npm --prefix cms run dev`，localhost4317。
+
+| 配置 | 含义 |
+| --- | --- |
+| `CMS_DB_HOST/PORT/USER/PASSWORD/NAME` | 应用 DML 账号；不授予 DDL |
+| `CMS_ORIGIN` | 独立 HTTPS origin；本机允许 http://localhost:4317 |
+| `CMS_RP_ID` | 与 origin 的 hostname 完全一致 |
+| `CMS_REPOSITORY_ROOT` | 完整源码绝对目录 |
+| `CMS_COMPAT_AUTHOR_ID` | 新文章对应的原 Typecho 作者 UID；必须先确认该 UID 在回迁目标可用，旧行不改作者 |
+| `CMS_TOTP_KEY` | 独立随机32字节的 base64 加密密钥，单独私有备份 |
+| `CMS_BUILD_STATUS_URL` | 现有构建状态 UI；202 只表示入队 |
+
+DDL 使用独立临时账号运行 `cms/bin/migrate.mjs`，要求 `CMS_MIGRATION_ALLOW_DB` 与配置数据库名称精确相同。应用默认处于 maintenance。`cms/bin/set-mode.mjs --target-db NAME --mode authoring` 只接受已完成的冻结包导入，且先提升 CID/MID 保留身份下界；首次空库 localhost 原型可额外指定 `--empty-local-library`。`--mode maintenance` 会等待当前内容事务的 runtime 锁释放再冻结写入，不自动停止独立 worker。
+
+迁移账号与运行账号不可混用。推荐权限：应用只对 CMS 表 SELECT/INSERT/UPDATE/DELETE；来源 exporter 只 SELECT；通用 outbox 账号只读 runtime、对 cms_publish_outbox 做 DML；译文 worker 只读 contents/fields，对既有六张 i18n 表做所需 DML；观察账号仅写 i18n 发布状态/ledger。source/worker/观察/备份切换必须作为一组执行。
+
+## 首次管理员与恢复
+
+匿名空库不能注册。离线运行 `cms/bin/bootstrap-admin.mjs`，要求精确 `CMS_BOOTSTRAP_ALLOW_DB` 和新的私有绝对文件 `CMS_BOOTSTRAP_OUTPUT`。文件内链接15分钟有效，fragment 不进入服务器请求/Referer，浏览器读入后立即清除地址栏 fragment。首个 passkey 验证后清除 bootstrap hash。
+
+添加/撤销凭据及启用 TOTP/重生成恢复码需要5分钟内的 passkey 再认证。最后一个凭据不可删除。TOTP secret 由 AES-256-GCM 加密；恢复码仅存随机材料的 SHA-256，显示一次。恢复必须同时提供 TOTP 和未使用恢复码；只发十分钟 rebind 会话，不能读写内容。重绑完成撤销旧凭据和全部旧会话，再创建新 admin 会话。账户页持续展示恢复/凭据安全记录；外部通知通道尚未配置和验证。
+
+彻底丢失材料只能离线恢复：先私有备份，然后使用 `cms/bin/recover-admin.mjs --target-db NAME --backup-confirmed --revoke-old-materials` 和新的 `CMS_BOOTSTRAP_OUTPUT`。该命令撤销旧凭据、会话、TOTP 与恢复码，重新生成短期初始化链接；没有公开 reset 接口。
+
+cookie 为 HttpOnly、SameSite=Strict，HTTPS 使用 Secure 与 __Host- 前缀。admin 会话滑动30分钟、绝对12小时；变更请求检查固定 Origin 和 CSRF。匿名认证与恢复有持久化限速，account 维度不会因伪造代理 IP 绕过；部署代理须覆盖客户端转发头。
+
+## 保存与预览
+
+所有内容/字段/关系/修订操作使用 expectedRevision，过期返回409，当前输入保留。按2026-10-12用户试用反馈，普通草稿停止输入3秒后自动保存；已发布/私密/待审核/隐藏内容仍显式保存，草稿改为公开状态也需明确保存或发布。保存保持同一编辑器、光标和撤销记录，请求期间继续输入会在下一轮保存，不用旧响应重建编辑器。冲突、会话或维护错误会暂停自动保存并保留输入；混合换行先明确规范化。译文只自动保存新草稿版本，不改变批准指针，批准与启用仍由用户操作。无改动路径返回 noop，不重写正文。编辑器保留 marker、UTF-8、硬换行空格与尾空行；混合换行实际修改前需明确选择 LF/CRLF，显示规范化说明。既有 HTML 正文、历史子草稿正文只读；闲话使用独立 `/moments/` 面板，普通文章接口禁止修改闲话或互相转换类型。未关联父文章的旧 `post_draft` 按工作草稿显示、可编辑并自动保存；首次保存保留原始修订，再使用 `post/draft`，明确发布时才变为公开。有父文章的历史子草稿继续只读。正文转换只发生在 preview/build，不进入保存链路。
+
+新文章需标题、slug 与能由真实转换管线生成24字说明的正文。历史路由不另造 ID；独立页须先登记真实 CID。已处于 tombstone 的普通文章不能通过 CMS 静默重用，维护者需在权威路由树确认原条目后启用。新文章作者由 `CMS_COMPAT_AUTHOR_ID` 指定；不迁移 Typecho 用户和认证数据。
+
+完整修订包含内容全部列、字段全部行、关系；恢复是新 CAS 保存。历史额外字段列与未知字段类型只读保留，私有迁移包保留它们。分类/标签删除同时更新关联内容版本/修订，避免旧标签页覆盖。
+
+正文与译文的实时预览在输入后350ms自动刷新，在浏览器Web Worker内执行共享正文转换、remark/rehype、sanitize和数学规则，再交给opaque iframe绘制Mermaid；输入循环不调用服务器预览接口。单次正文256KB、10秒期限，队列只保留最新输入，过期结果不覆盖当前预览。复用已加载的iframe并以就绪消息避免首帧丢失。原服务器preview API保留其256MB/两任务并发限制，用于已有调用和回归，当前编辑器不调用它。整页正式预览仍按按钮执行真实Astro构建。禁止尺寸探测/网易云网络补全/服务器 Playwright/公共 beoe 写入；Mermaid fence 留给本地浏览器 bundle 严格绘制。iframe 只有 allow-scripts，没有 allow-same-origin；消息检查窗口与 opaque origin；渲染完成反馈检查请求 flow，主题操作单独验证有效主题值，允许在新一轮渲染期间切换。代码高亮/工具条和网络歌曲资料以正式构建为准。浏览器Markdown、公式和图表无需等待服务器；原文保存不经过渲染转换。
+
+正式预览是显式按钮：先保存，再通过签名请求送到 `host/cms-preview/server.mjs`。独立私有副本使用真实 Astro/共享渲染、图表与文章模板；不写数据库，不发布。当前查看器禁用页面脚本，用于正文、图表、数学及样式校对，访客交互另验。访问材料十分钟有效，work/job 文件私有；Caddy/反代必须关闭或脱敏包含 cap 路径的访问日志。服务默认回环4328，一次构建、五分钟时限、20条私有工作记录上限；过期工作需维护者按真实绝对目录进行受控归档/清理，不能把私有预览目录放到公共 docroot。
+
+配置 `CMS_FORMAL_PREVIEW_ENDPOINT/ORIGIN/SECRET_FILE`；服务侧配置 `CMS_PREVIEW_REPOSITORY/WORK_ROOT/ORIGIN/SECRET_FILE/HOST/PORT`。真实 off-box 尚未接入。正式预览 snapshot 是私有输入，包含候选草稿；原 password/status 只在临时副本中投影为可渲染候选，不改变源记录。
+
+## Joe 写作布局与已有预览复用
+
+按用户截图：标题居上，Markdown工具栏位于正文上方，源码/实时预览并排，日期/状态/分类/标签/首次公开路径居右，完整字段/修订和发布状态居下。手机默认显示编辑，顶部可切换到实时预览；右侧属性移至正文下方。视图切换保留正文、光标和撤销历史，隐藏窗格仍保留布局尺寸以供图表测量。工具栏支持撤销/重做、选区加粗/斜体/删除线、行内代码、标题/引用/列表/任务、链接/图片语法、表格/代码块/公式、Mermaid及Joe常用短代码模板；当前提供常用功能，不宣称复制Joe全部插件。上传图片仍由CMS后端转传图床。工具栏使用分组SVG图标；Ctrl/⌘+B、I、K分别插入加粗、斜体、链接；Ctrl/⌘+S手动保存。标题附近显示等待/保存中/已保存/暂停状态，高级设置与修订历史及发布记录保持在底部。
+
+仓库原有 `typecho/usr/plugins/AstroPreview/Plugin.php`、`scripts/cms-preview/browser.js`、`scripts/lib/cms-preview-render.js` 已提供Joe纯前端预览：HyperDown hook + marked/KaTeX/Mermaid。旧renderer为Astro近似预览，Typecho接线保持。新CMS复用其 `scripts/cms-preview/preview.css`、主题按钮布局与 `astro-preview-theme-v2` 存储键，以及共同短代码/任务/标题转换；主题辅助抽为cms-preview-theme并由旧renderer重导出，旧测试接口不变。新CMS采用共享sanitize规则的浏览器processor，避免复制另一套指令规则。
+
+Mermaid包装使用既有beoe/astro-preview-mermaid-svg类；HTML节点/边标签不继承正文p列表margin，且在最终容器内测量与绘制，防止插入SVG后文字下移或裁切。此项已在亮/暗、桌面/手机与多行标签验证；更新旧Typecho插件还需单独构建并部署其assets，不能以本地CMS验证代替。
+
+## 图片与发布
+
+Lsky adapter 的当前协议是 Bearer + multipart file，响应 status=true/data.links.url。部署前必须核对实际版本；本次只用回环 mock，未向真实图床写入。配置 `CMS_MEDIA_API_URL/PUBLIC_ORIGIN/TOKEN` 后允许 JPEG/PNG/WebP，拒绝 SVG/GIF/APNG/动画WebP；8MB、20MP、单边12000、编码5秒、传输10秒，两请求并发。sharp 去除元数据并编码 WebP，再按最终 SHA-256 串行去重。旧 /usr/uploads 文件独立保留。
+
+普通公开变更写 `cms_publish_outbox`，译文审批写原 `cms_i18n_publish_outbox`。`cms/bin/publish-outbox.mjs [--watch]` 要求 `CONTENT_SOURCE=cms`、`CMS_PUBLICATION_ENABLED=1` 和私有 `CMS_REBUILD_URL/SECRET_FILE`；默认禁用。状态 pending/sending/accepted/failed，稳定变更ID、租约、退避、10次上限；每次网络重试生成新的 ts/nonce/HMAC。202 不标上线；精确中文修订上线确认不属于本 MVP，继续链接状态 UI。
+
+## 接口与命令
+
+GET：auth/session、auth/credentials、auth/security-events、content/list/get/revisions、metas/list、translation/get、publish/status、preview/formal/status。
+
+POST：auth/{bootstrap,login,reauth,add,rebind}/{options,verify}、auth/recover/logout/totp/{options,verify}/recovery-codes/credential/delete；content/save/delete/restore、metas/save/delete、translation/save/approve/state/retry、preview、preview/formal/request、media/upload、publish/retry。列表当前显示最近200条，可通过已知 CID 的 get 读取历史记录。草稿已支持自动保存；闲话已有独立手机适配面板；没有定时发布。GET `moment/list` 支持搜索和游标分页、`moment/get` 读取单条；POST `moment/save`、`moment/delete` 使用相同认证、CSRF、CAS 与修订机制。闲话沿用 `content_kind=moment`、`moment_images` / `moment_topics` JSON、Markdown 标记、最多九张图片和正文首行标题；支持图片链接、现有图床上传、评论开关、草稿自动保存、公开手动保存、撤回和删除入队。新稿 clientToken 防重复创建，未知字段保留。
+
+仓库提供完整脚本：normalize-legacy-snapshot、validate-snapshot、validate-migration-package、compare-snapshots、compare-migration-state、compare-dist、export-content-snapshot、export-typecho-migration、import-typecho-to-cms、export-cms-migration、restore-cms-to-typecho、shadow-cms-build、quiesce-cms-builds、resume-cms-builds。
+
+测试 launcher 只连接本机隔离库。`cms/test/*.test.js` 中 MySQL 场景需要 `CMS_TEST_DB_CONFIG` 指向私有测试配置，且强制127.0.0.1:33317；不要把它指向生产。CLI dry-run/失败边界和 schema 使用 `scripts/cms-*.test.js`。根 npm run build 没有快照时仍不得空跑。
+
+
+上线准备更新：浏览器worker与保留的服务端隔离预览共用cms/src/lib/interactive-render.js；服务端不再为每次交互请求初始化完整Astro/Shiki。实际CHAR/VARCHAR宽度在写入前校验；超限422保留当前输入。完整Astro代码高亮和图表校对仍属于正式构建预览。
+
+正式 Docker CMS 必须设置 `CMS_DATA_DIR` 为安装后控制树的 `data/`，只读挂载到 `/app/data`；不能长期读取镜像构建时的旧 route-map。重建回写两份路由表后保持0644，CMS随请求读取当前映射，确保新文章发布后的路径身份与新增独立页登记也能被识别。配置目录不含认证材料；CLI迁移使用独立角色和明确目标。
+
+闲话面板已补回原插件的更新状态与失败重试入口：折叠区显示最近十次全站发送状态，失败事件可通过现有 CAS/认证发布接口重试，发送成功不冒充网站已完成构建；构建进度链接沿用现有私有状态页。

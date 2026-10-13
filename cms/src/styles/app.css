@@ -1,0 +1,4 @@
+
+.moment-update-list { padding: 0; list-style: none; }
+.moment-update-list li { display: flex; flex-wrap: wrap; align-items: center; gap: .65rem; padding: .6rem 0; }
+.moment-update-list small { color: var(--muted); }

@@ -1,0 +1,9 @@
+# Proposed dedicated origin on the off-box host. No DNS/TLS change performed.
+preview.andy-y.cn {
+    # No access log: capability URLs contain private access material.
+    header {
+        Referrer-Policy "no-referrer"
+        X-Robots-Tag "noindex, nofollow"
+    }
+    reverse_proxy 127.0.0.1:4328
+}

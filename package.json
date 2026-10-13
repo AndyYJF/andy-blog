@@ -47,6 +47,7 @@
     "build": "npm run release:cleanup:test && npm run content:presentation:test && npm run content:joe-task:test && npm run content:katex:test && npm run moments:cms:test && npm run playwright:path:test && npm run sync && npm run legacy:map && npm run nginx:302 && npm --prefix astro run build && npm run render:gate && npm run rss:gate && npm run stage4:gate && npm run stage6:gate && npm run stage7:gate && npm run stage8:gate"
   },
   "dependencies": {
+    "ajv": "8.20.0",
     "js-yaml": "^4.1.0",
     "marked": "^18.0.9",
     "mysql2": "^3.23.2",

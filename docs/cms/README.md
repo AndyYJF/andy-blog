@@ -1,22 +1,23 @@
 # 自研 CMS 文档
 
-归档日期：2026-10-11。方案版本：v2（2026-10-10）。状态：**设计完成，尚未实施**。
-
-当前写入端仍为 Typecho。此目录规划未来单用户 CMS 的建设、完整迁移和回滚，不代表已经替换当前后台，也不构成生产变更授权。
+方案 v2（2026-10-10），实施更新2026-10-13。**生产 CMS authoring；当前静态release `20261013T114104Z-4df7482c`，previous `20261013T074102Z-c53bf3d9`。** 文章/闲话独立编辑，草稿自动保存、公开手动保存，正式passkey保留。生产切换、图床、私有正式预览、72条遗留映射及自动同步、三处855次请求、421个阿里云刷新/预热对象和隔离恢复验证已完成。P5的14天真实使用观察仍在进行，最早2026-10-27；原生后台视觉及实体认证恢复未验证。实现纳入本地提交，未推送；生产后续修复状态见观察记录。
 
 | 文档 | 用途 |
 | --- | --- |
-| [完整方案 v2](design-v2-2026-10-10.md) | 目标、选型、数据契约、发布与预览、认证、迁移及回滚、工期 |
-| [Agent 执行计划 v2](agent-plan-v2-2026-10-10.md) | P0–P5 任务、目标文件、接口、相关验收和实施边界 |
+| [实施进度](progress.md) | 当前实现、测试证据、限制与未完成事项 |
+| [上线观察与隔离回迁](observation-2026-10-13.md) | 当前release、遗留映射、CDN与恢复证据及观察边界 |
+| [正式切换记录](production-cutover-2026-10-13.md) | 实际上线、验证、服务恢复与剩余边界 |
+| [生产准备记录](production-preparation-2026-10-12.md) | 已核查的真实环境、候选配置与执行顺序 |
+| [上线准备](launch-readiness.md) | 当前可试用版本、验收点与生产执行顺序 |
+| [本地运行与接口](local-runbook.md) | 配置、认证、编辑、预览、队列和 CLI |
+| [切换与回迁手册](cutover-rollback-runbook.md) | 生产准备、完整排空、来源成组切换与回滚 |
+| [数据契约](contracts.md) | 私有构建快照/迁移包、完整保真、序列与对拍 |
+| [库存](inventory.md) | 已核对的本地样本及生产待核对项 |
+| [完整方案 v2](design-v2-2026-10-10.md) | 保留的目标与设计选择 |
+| [Agent 执行计划 v2](agent-plan-v2-2026-10-10.md) | P0–P5 阶段要求与实施边界 |
 
-实施前先读 [根 AGENTS.md](../../AGENTS.md)，再读完整方案与执行计划。两份 v2 是仓库内的维护基线；后续修改要同时保持其决定、接口和阶段一致。桌面目录中的 v1/v2 留作历史草稿，不作为仓库外的第二套实施规范。
+先读 [根 AGENTS.md](../../AGENTS.md)，再查实施进度和对应手册。两份 v2 是设计基线；桌面原稿仅作历史资料。实现保留 Typecho 兼容列名、原文、未知字段和完整迁移包；通用发布与译文 outbox 分开；正式构建与内容备份共用明确来源。构建 snapshot 也可能含源草稿，必须私有存放。
 
-本版的关键约束：原文及 Typecho 兼容列名导入；构建快照与完整私有迁移包分开；通用发布 outbox 与译文 outbox 分开；正式构建与内容备份使用一致来源；P2 实现并演练回迁；互动预览与正式构建预览分开。
+核心入口：[cms](../../cms/)、[统一快照导出](../../scripts/export-content-snapshot.js)、[迁移来源](../../scripts/lib/cms-source.js)、[导入/回迁](../../scripts/lib/cms-import.js)、[影子构建](../../scripts/shadow-cms-build.js)、[构建入口](../../host/blog-rebuild-1panel.sh)、[内容备份](../../host/backup-content-github.sh)、[正式预览服务](../../host/cms-preview/server.mjs)。
 
-当前实现参考：[快照导出](../../scripts/export-typecho-snapshot.js)、[同步](../../scripts/sync-typecho.js)、[i18n store](../../scripts/lib/i18n-store.js)、[i18n 快照](../../scripts/lib/i18n-snapshot.js)、[构建入口](../../host/blog-rebuild-1panel.sh)、[内容备份](../../host/backup-content-github.sh)。这些是现状证据，目标中的 CMS 脚本尚未存在。
-
-关联文档：[项目 README](../../README.md)、[原静态站重构规划](../plan.md)、[既有 i18n 方案](../i18n-plan-v2-2026-09-26.md)、[i18n 最终报告](../i18n-final-report-2026-09-27.md)、[译文撤回手册](../i18n-withdrawal-runbook.md)。历史规划、报告和现有运维手册保持各自的原有范围；CMS v2 不把历史完成项改写成新 CMS 的完成证据。
-
-2026-10-11 提交审计修订：两份 v2 已同步补齐切换/回滚的发布控制面静默、在途构建及队列对账步骤，以及源自增序列、目标已消耗序列和路由墓碑的高水位契约与演练要求。这些仍为实施要求，未执行生产迁移。
-
-本地实施后在此目录新增 inventory、contracts、progress 和相关 runbook，记录实际证据；生产接入、切换与下线仍按当次用户授权执行。
+关联：[项目 README](../../README.md)、[静态站历史规划](../plan.md)、[既有 i18n 方案](../i18n-plan-v2-2026-09-26.md)、[i18n 最终报告](../i18n-final-report-2026-09-27.md)、[译文撤回手册](../i18n-withdrawal-runbook.md)。历史完成项保留原范围，不当作新 CMS 的生产证明。

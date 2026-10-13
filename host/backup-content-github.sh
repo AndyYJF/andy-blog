@@ -11,6 +11,10 @@ set -a
 source "$COMPOSE_DIR/.env"
 set +a
 REBUILD_RUNTIME_DIR="${REBUILD_RUNTIME_DIR:-$COMPOSE_DIR/runtime/build}"
+if [[ -e "$REBUILD_RUNTIME_DIR/source-transition.json" ]]; then
+  echo 'source transition active; content mirror export deferred' >&2
+  exit 75
+fi
 RUNTIME_DIR="${RUNTIME_DIR:-$REBUILD_RUNTIME_DIR/content-backup}"
 MIRROR_DIR="${CONTENT_MIRROR_DIR:-/opt/andy-blog-content}"
 COMPOSE_FILE="${COMPOSE_FILE:-$COMPOSE_DIR/compose.1panel-cms.yml}"
@@ -22,6 +26,10 @@ mkdir -p "$RUNTIME_DIR"
 # Builder container runs as uid 1000 (node/admin); keep export path writable.
 chown -R admin:admin "$RUNTIME_DIR" 2>/dev/null || chown -R 1000:1000 "$RUNTIME_DIR"
 chmod 775 "$RUNTIME_DIR"
+# Keep synchronization metadata private and writable by the builder uid.
+mkdir -p "$RUNTIME_DIR/sync-cache"
+chown 1000:1000 "$RUNTIME_DIR/sync-cache"
+chmod 0700 "$RUNTIME_DIR/sync-cache"
 exec 9>"$LOCK"
 if ! flock -n 9; then
   echo "content backup already running" >&2
@@ -30,7 +38,7 @@ fi
 
 command -v git >/dev/null
 command -v docker >/dev/null
-test -f "$COMPOSE_DIR/scripts/export-typecho-snapshot.js"
+test -f "$COMPOSE_DIR/scripts/export-content-snapshot.js"
 test -f "$COMPOSE_DIR/scripts/sync-typecho.js"
 test -f "$SSH_KEY"
 
@@ -61,12 +69,9 @@ chown admin:admin "$EXPORT_OVERRIDE" 2>/dev/null || true
 
 cd "$COMPOSE_DIR"
 set +e
-docker compose -f "$COMPOSE_FILE" -f "$EXPORT_OVERRIDE" run --rm --no-TTY --no-deps \
-  -e "SNAPSHOT_EPOCH=$SNAPSHOT_EPOCH" \
-  -e "EXPORT_SNAPSHOT_JSON=/runtime/build/content-backup/snapshot-export.json" \
-  -e NODE_OPTIONS=--max-old-space-size=256 \
-  -v "$COMPOSE_DIR/scripts/export-typecho-snapshot.js:/app/scripts/export-typecho-snapshot.js:ro" \
-  builder node /app/scripts/export-typecho-snapshot.js </dev/null
+export CONTENT_SOURCE CMS_READ_DB_HOST CMS_READ_DB_PORT CMS_READ_DB_USER CMS_READ_DB_PASSWORD CMS_READ_DB_NAME
+COMPOSE_DIR="$COMPOSE_DIR" COMPOSE_FILE="$COMPOSE_FILE" EXPORT_OVERRIDE="$EXPORT_OVERRIDE" SNAPSHOT_EPOCH="$SNAPSHOT_EPOCH" EXPORT_SNAPSHOT_JSON=/runtime/build/content-backup/snapshot-export.json \
+  bash "$COMPOSE_DIR/host/export-content-snapshot.sh" </dev/null
 EXPORT_RC=$?
 set -e
 rm -f "$EXPORT_OVERRIDE"
@@ -84,9 +89,11 @@ docker compose -f "$COMPOSE_FILE" run --rm --no-TTY --no-deps \
   -e "SNAPSHOT_EPOCH=$SNAPSHOT_EPOCH" \
   -e "FIXTURE_PATH=/runtime/build/content-backup/snapshot-export.json" \
   -e "CONTENT_BACKUP_DIR=/mirror" \
+  -e DB_HOST= -e DB_USER= -e DB_PASSWORD= -e DB_NAME= \
   -e NODE_OPTIONS=--max-old-space-size=512 \
   -v "$COMPOSE_DIR/scripts:/app/scripts:ro" \
   -v "$COMPOSE_DIR/data:/app/data:ro" \
+  -v "$RUNTIME_DIR/sync-cache:/app/astro/.cache" \
   -v "$MIRROR_DIR:/mirror" \
   builder node /app/scripts/sync-typecho.js </dev/null
 SYNC_RC=$?

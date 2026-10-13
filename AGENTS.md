@@ -6,15 +6,15 @@
 
 ## 这是什么系统
 
-编辑在 Typecho 1.2.1 写，访客读 Astro 7 静态页。Typecho 是内容源。Astro 仓库里的 Markdown 是同步产物，下一次带数据库的 `scripts/sync-typecho.js` 会按快照重写。改文章正文、标题、缩略图、分类、是否允许评论或订阅，去 Typecho，不要手改 `astro/src/content/**/*.md` 当作正式发布。
+2026-10-13 起编辑在自研 CMS（cms.andy-y.cn），访客读 Astro 7 静态页。生产明确使用 `CONTENT_SOURCE=cms`，数据在独立 `andy_cms` 的 Typecho 兼容表；旧 Typecho 1.2.1 已停止，保留作为回迁目标。Astro 仓库里的 Markdown 是同步产物，下一次带 CMS 快照的 `scripts/sync-typecho.js` 会重写。改正文、标题、缩略图、分类、评论或订阅设置，去 CMS；不要手改 `astro/src/content/**/*.md` 当作正式发布。
 
 构建默认在 off-box，不在网站 VPS 上跑 Playwright。发布是蓝绿：校验 `checksums.sha256` 后原子切换 `current` / `previous`。边缘是 1Panel 上的 OpenResty。CDN 是阿里云加 Cloudflare。评论是 Waline，经 www 反代。搜索是 Pagefind，构建参数 `--force-language zh`。
 
 Node 要求 `>= 22.12`。根目录 `package.json` 管同步、门禁、nginx、CDN。`astro/package.json` 管站点构建。
 
-## 自研 CMS 后续规划
+## 自研 CMS
 
-规划入口：[docs/cms/README.md](docs/cms/README.md)。完整方案与 Agent 执行计划 v2 已归档，**尚未实施**；当前 Typecho 内容源、同步和发布说明继续有效。文档中的 `cms/`、统一来源导出器、通用发布队列和回迁工具是目标，不是现有功能。只有用户明确要求实施该迁移时，才按两份 v2 的阶段推进；生产授权仍遵守下方规则。
+规划入口：[docs/cms/README.md](docs/cms/README.md)。完整方案与 Agent 执行计划 v2 已归档；独立 `cms/`、契约与双向迁移、双来源导出、通用 outbox 和隔离正式预览已在本地实现。实际完成证据及边界见 [progress](docs/cms/progress.md)；运行/切换见 [local-runbook](docs/cms/local-runbook.md) 与 [cutover-rollback-runbook](docs/cms/cutover-rollback-runbook.md)。2026-10-13 已完成获授权的生产切换：CMS authoring、导出/译文/观察/备份成组切换、正式 release 和阿里云精确 URL 自动刷新已恢复。工作草稿和独立闲话已通过隔离 SQL/浏览器，职业规划 CID141仍是草稿；原 Typecho 用户/options/评论及拒写触发器保留。当前静态release `20261013T114104Z-4df7482c`；72条遗留映射及发布后同步已部署，全部212映射经三处入口复验。隔离Typecho原生HTTP及38表CMS私有恢复完成；原停止Typecho尚未安装已验证的I18n回调补丁，实际回迁前必须安装并验证。实体认证恢复、原生后台视觉及14天真实使用观察尚未完成，最新证据见[observation](docs/cms/observation-2026-10-13.md)。生产授权仍遵守下方规则。
 
 ## 必须遵守
 
@@ -59,7 +59,7 @@ Node 要求 `>= 22.12`。根目录 `package.json` 管同步、门禁、nginx、C
 | `docker/` | rebuild-api、Waline |
 | `nginx/` | 生成出的 `release-http.conf` |
 | `docs/` | 阶段基线、方案、runbook |
-| [`docs/cms/`](docs/cms/README.md) | 自研 CMS 完整方案与 Agent 执行计划 v2（尚未实施） |
+| [`docs/cms/`](docs/cms/README.md) | 自研 CMS v2、实施进度与本地/切换回迁手册 |
 | `audit/` | 2026-08-26 安全审计与前端复审 |
 
 ## 内容模型

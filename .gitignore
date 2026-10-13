@@ -50,3 +50,8 @@ term/
 Thumbs.db
 .vscode/
 .idea/
+
+# Generated standalone CMS preview assets
+cms/public/preview-frame.js
+cms/public/preview.css
+cms/public/katex/

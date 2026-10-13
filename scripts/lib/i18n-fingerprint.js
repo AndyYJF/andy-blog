@@ -14,7 +14,9 @@ export function rendererFingerprint(astroDir) {
     'package-lock.json',
     'astro.config.mjs',
     path.join('src', 'lib', 'markdown-pipeline.mjs'),
+    path.join('src', 'lib', 'markdown-sanitize.js'),
     path.join('src', 'lib', 'beoe-cache.js'),
+    ...['content-body.js', 'shortcodes.js', 'headings.js', 'fence-langs.js', 'joe-task-markers.js', 'content-presentation.js', 'i18n-select.js'].map(name => path.join('..', 'scripts', 'lib', name)),
   ];
   const pluginsDir = path.join(astroDir, 'src', 'plugins');
   for (const name of fs.readdirSync(pluginsDir).sort()) {

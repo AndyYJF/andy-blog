@@ -170,6 +170,12 @@ async function main() {
     redirect(archive, '/', 'archive', ['routing-table']);
   }
 
+  // Astro's static redirects only emit HTML refresh pages. Keep these aliases
+  // in the edge map so clients receive the configured HTTP redirect status.
+  for (const archive of withSlashVariants('/archives')) {
+    redirect(archive, '/archive/', 'archive', ['routing-table']);
+  }
+
   // Typecho front controller itself — send bare /index.php to home.
   redirect('/index.php', '/', 'home', ['routing-table', 'live-crawl']);
   redirect('/index.php/', '/', 'home', ['routing-table', 'live-crawl']);
@@ -188,6 +194,7 @@ async function main() {
   );
   activeTargets.add('/');
   activeTargets.add('/rss.xml');
+  activeTargets.add('/archive/');
   // Moment tombstones may still be redirect targets (static 404) while maps stay stable.
   for (const route of Object.values(routeMap)) {
     if (route.kind === 'moment' && route.canonicalPath) activeTargets.add(route.canonicalPath);

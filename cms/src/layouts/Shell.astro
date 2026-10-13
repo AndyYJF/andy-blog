@@ -1,0 +1,32 @@
+---
+import '../styles/cms.css';
+import '../styles/app.css';
+const { page = 'editor' } = Astro.props;
+---
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex,nofollow" />
+    <meta name="theme-color" content="#f5f6f4" />
+    <title>Andy CMS</title>
+  </head>
+  <body data-page={page} data-nonce={Astro.locals.cspNonce}>
+    <header class="app-header">
+      <a class="brand" href="/" aria-label="Andy CMS 首页">
+        <span class="brand-mark" aria-hidden="true">A</span>
+        <span class="brand-name">Andy CMS<small>写作后台</small></span>
+      </a>
+      <nav aria-label="后台导航">
+        <a href="/" aria-current={page === 'editor' ? 'page' : undefined}>文章</a>
+        <a href="/moments/" aria-current={page === 'moments' ? 'page' : undefined}>闲话</a>
+        <a href="/settings/" aria-current={page === 'settings' ? 'page' : undefined}>账户设置</a>
+        <button id="logout" hidden>退出</button>
+      </nav>
+    </header>
+    <main id="app"><p role="status">正在加载…</p></main>
+    <p id="notice" role="status" aria-live="polite"></p>
+    <script>import '../scripts/app.js';</script>
+  </body>
+</html>

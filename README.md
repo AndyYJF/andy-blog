@@ -1,9 +1,9 @@
 # andy-blog
 
-[www.andy-y.cn](https://www.andy-y.cn) — Typecho 1.2.1 headless CMS → **Astro 7** static site / Typecho 无头 CMS → **Astro 7** 全静态站. Bilingual: 中文站 + English mirror at [`/en/`](https://www.andy-y.cn/en/)（AI 翻译 + 人工审批）.
+[www.andy-y.cn](https://www.andy-y.cn) — Self-hosted CMS → **Astro 7** static site / 自研 CMS（Typecho 兼容数据）→ **Astro 7** 全静态站. Bilingual: 中文站 + English mirror at [`/en/`](https://www.andy-y.cn/en/)（AI 翻译 + 人工审批）.
 
-Editors write in Typecho; visitors read Astro. Builds run off-box; publish is blue-green immutable releases. Comments: Waline (proxied via www).  
-编辑在 Typecho，访客读 Astro；构建在 off-box，发布走蓝绿不可变 release。评论走 Waline（经 www 反代）。英文站由 i18n 管道自动翻译、人工审批后随构建发布。
+Editors write in the self-hosted CMS; visitors read Astro. Builds run off-box; publish is blue-green immutable releases. Comments: Waline (proxied via www).
+2026-10-13 起编辑在自研 CMS，访客读 Astro；构建在 off-box，发布走蓝绿不可变 release。评论走 Waline（经 www 反代）。英文站由 i18n 管道自动翻译、人工审批后随构建发布。
 
 ## Screenshots / 截图
 
@@ -21,14 +21,14 @@ Production captures from [www.andy-y.cn](https://www.andy-y.cn) (desktop). Asset
 
 ## English
 
-Personal tech ledger: VPS, BGP/DN42, self-hosted ops. Content is authored in Typecho, synced into Astro, and served as a fully static frontend with Pagefind search and Waline comments. Bilingual since 2026-09-27: posts/pages are machine-translated (Kimi relay) into English, human-approved in the Typecho I18n panel, and shipped to `/en/` as an independent content collection with its own RSS, sitemap entries, hreflang pairs, and Pagefind index.
+Personal tech ledger: VPS, BGP/DN42, self-hosted ops. Content is authored in the self-hosted CMS using Typecho-compatible data, synced into Astro, and served as a fully static frontend with Pagefind search and Waline comments. Bilingual since 2026-09-27: posts/pages are machine-translated (Kimi relay) into English, human-approved in the CMS translation panel, and shipped to `/en/` as an independent content collection with its own RSS, sitemap entries, hreflang pairs, and Pagefind index.
 
 ### i18n pipeline
 
 ```
-post saved ──► I18n plugin (tx: source_state + job)
+post saved ──► CMS transaction (source_state + job)
   ──► i18n-worker (lease + translate + CAS write-back draft)
-  ──► human approve (Typecho admin panel; sole writer of approved pointer)
+  ──► human approve (CMS translation panel; sole writer of approved pointer)
   ──► publish_outbox ──► rebuild-api debounce ──► rebuild
   ──► sync selects approved versions into en-posts/en-pages collections
   ──► observe-live backfills outbox=live + ledger.first_published_at
@@ -161,9 +161,9 @@ Remaining Medium / Low findings and remediations follow the audit reports.
 
 设计与验证文档：`docs/i18n-plan-v2-2026-09-26.md`（P0–P5）、`docs/i18n-p1-design-2026-09-26.md`、`docs/i18n-p2-design-2026-09-26.md`、最终报告 `docs/i18n-final-report-2026-09-27.md`、撤回手册 `docs/i18n-withdrawal-runbook.md`。
 
-### 自研 CMS 后续规划（尚未实施）
+### 自研 CMS 本地实施
 
-文档入口见 [docs/cms/](./docs/cms/README.md)，包括[完整方案 v2](./docs/cms/design-v2-2026-10-10.md)和 [Agent 执行计划 v2](./docs/cms/agent-plan-v2-2026-10-10.md)。当前仍在 Typecho 写作与审批。v2 区分构建快照和完整私有迁移包，补齐来源接入、可靠发布入队与数据回滚演练；方案文档不代表生产实施授权。
+文档入口见 [docs/cms/](./docs/cms/README.md)，包括[完整方案 v2](./docs/cms/design-v2-2026-10-10.md)和 [Agent 执行计划 v2](./docs/cms/agent-plan-v2-2026-10-10.md)。2026-10-13生产写作与审批已切到自研 CMS，旧 Typecho 停止保留；当前静态 release `20261013T114104Z-4df7482c`。文章/闲话独立编辑、浏览器实时预览、草稿自动保存及生产发布链已上线。72条遗留映射补齐并随发布自动同步，三处855次请求和隔离恢复通过；14天观察尚未结束。最新证据与边界见[观察记录](./docs/cms/observation-2026-10-13.md)，运行接口见[本地手册](./docs/cms/local-runbook.md)，恢复操作见[切换回迁手册](./docs/cms/cutover-rollback-runbook.md)。实现纳入本地提交，未推送；生产后续修复状态见观察记录。
 
 ### 架构
 

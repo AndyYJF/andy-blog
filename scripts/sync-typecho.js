@@ -10,6 +10,7 @@ import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import yaml from 'js-yaml';
 import { convertShortcodes } from './lib/shortcodes.js';
+import { prepareArticleBody } from './lib/content-body.js';
 import { normalizeHeadings } from './lib/headings.js';
 import { remapFenceLangs } from './lib/fence-langs.js';
 import { normalizeJoeTaskMarkers } from './lib/joe-task-markers.js';
@@ -298,19 +299,7 @@ function buildMomentMarkdown(item, route, images, topics) {
 }
 
 function buildMarkdown(item, route, rels, cover) {
-  let body = stripMarkdownMarker(item.text).replace(/\r\n/g, '\n');
-  const sourceFormat = detectFormat(item.text);
-  const repaired = repairKnownContent(item, body);
-  body = repaired.text;
-  const joeTasks = normalizeJoeTaskMarkers(body, { sourceFormat });
-  body = joeTasks.text;
-  const headings = normalizeHeadings(body);
-  body = headings.text;
-  const converted = convertShortcodes(body, item.cid);
-  body = converted.text;
-  const fences = remapFenceLangs(body);
-  body = fences.text;
-  if (sourceFormat === 'markdown') body = normalizeIncidentalTrailingWhitespace(body);
+  const { body, sourceFormat, shortcodeHits, headingFixes, fenceRemaps, contentRepairs, joeTaskMarkers } = prepareArticleBody(item);
 
   const fm = {
     slug: route.routeId,
@@ -338,11 +327,11 @@ function buildMarkdown(item, route, rels, cover) {
   });
   return {
     markdown: `---\n${dumped}---\n\n${body}\n`,
-    shortcodeHits: converted.hits,
-    headingFixes: headings.count,
-    fenceRemaps: fences.remaps,
-    contentRepairs: repaired.count,
-    joeTaskMarkers: joeTasks.count,
+    shortcodeHits,
+    headingFixes,
+    fenceRemaps,
+    contentRepairs,
+    joeTaskMarkers,
   };
 }
 
