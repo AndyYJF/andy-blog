@@ -14,7 +14,7 @@ Node 要求 `>= 22.12`。根目录 `package.json` 管同步、门禁、nginx、C
 
 ## 自研 CMS
 
-规划入口：[docs/cms/README.md](docs/cms/README.md)。完整方案与 Agent 执行计划 v2 已归档；独立 `cms/`、契约与双向迁移、双来源导出、通用 outbox 和隔离正式预览已在本地实现。实际完成证据及边界见 [progress](docs/cms/progress.md)；运行/切换见 [local-runbook](docs/cms/local-runbook.md) 与 [cutover-rollback-runbook](docs/cms/cutover-rollback-runbook.md)。2026-10-13 已完成获授权的生产切换：CMS authoring、导出/译文/观察/备份成组切换、正式 release 和阿里云精确 URL 自动刷新已恢复。工作草稿和独立闲话已通过隔离 SQL/浏览器，职业规划 CID141仍是草稿；原 Typecho 用户/options/评论及拒写触发器保留。当前静态release `20261013T114104Z-4df7482c`；72条遗留映射及发布后同步已部署，全部212映射经三处入口复验。隔离Typecho原生HTTP及38表CMS私有恢复完成；原停止Typecho尚未安装已验证的I18n回调补丁，实际回迁前必须安装并验证。实体认证恢复、原生后台视觉及14天真实使用观察尚未完成，最新证据见[observation](docs/cms/observation-2026-10-13.md)。生产授权仍遵守下方规则。
+规划入口：[docs/cms/README.md](docs/cms/README.md)。完整方案与 Agent 执行计划 v2 已归档；独立 `cms/`、契约与双向迁移、双来源导出、通用 outbox 和隔离正式预览已在本地实现。实际完成证据及边界见 [progress](docs/cms/progress.md)；运行/切换见 [local-runbook](docs/cms/local-runbook.md) 与 [cutover-rollback-runbook](docs/cms/cutover-rollback-runbook.md)。2026-10-13 已完成获授权的生产切换：CMS authoring、导出/译文/观察/备份成组切换、正式 release 和阿里云精确 URL 自动刷新已恢复。工作草稿和独立闲话已通过隔离 SQL/浏览器，职业规划 CID141仍是草稿；原 Typecho 用户/options/评论及拒写触发器保留。当前静态release `20261013T114104Z-4df7482c`；72条遗留映射及发布后同步已部署，全部212映射经三处入口复验。隔离Typecho原生HTTP及38表CMS私有恢复完成；原停止Typecho尚未安装已验证的I18n回调补丁，实际回迁前必须安装并验证。实体认证恢复、原生后台视觉及14天真实使用观察尚未完成，最新证据见[observation](docs/cms/observation-2026-10-13.md)。CMS状态标志字符串零的修复已通过本地提交8995f57构建并部署（镜像cms-fde5350ff066）；未改变内容和认证，访客release保持。生产授权仍遵守下方规则。
 
 ## 必须遵守
 

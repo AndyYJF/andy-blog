@@ -1,6 +1,19 @@
 # CMS 上线观察与隔离回迁演练
 
-记录日：2026-10-13。当前 CMS 为正式写入端，原 Typecho 停止且 restart=no。访客 release `20261013T114104Z-4df7482c`，previous `20261013T074102Z-c53bf3d9`。运行镜像 `andy-blog-cms:cms-77d0f090f9a0` 的来源 tree `77d0f090f9a0139dc4ae1946090d1fc635f1589d`；宿主控制源 tree `1564af9d686b600ee0fd115d774506bcebbb4afe`，LF包SHA256 `3e14b020c89ae3447b080f8b2f8a4471707b0d2f9b9216d6ba69f542b8949fdf`。两份是未提交 Git tree，不是 commit；控制源的 CMS 应用代码与运行镜像逐文件相同，未为宿主/文档改动重建镜像。
+## 2026-10-13 状态显示修复已部署
+
+实现本地提交 `8995f57fc010fd470fa91ae20f449360cb925988`，未推送。CMS运行镜像 `andy-blog-cms:cms-fde5350ff066`，image ID `sha256:026fadacb4e07d9d44e313d5019514e224aff6404b947cb958622266aef67fcb`；构建归档tree `fde5350ff06620a2d4a4d8edc60a2d831e8b2cc3`，SHA256 `aa65b3e9105b3ec502d7915b5e383757b7a445e8cc9619ccf6fbcafeeee9a042`。归档来自该commit，沿用既有私有路径排除，归档tree与完整commit tree分别记录。
+
+MySQL返回的无密码标志 `"0"` 曾被界面按真值误判为私密；修复现只认可true、1、`"1"`。生产读取CID104/105/107/112/142显示判断均为publish，CID141仍为draft。部署前后contents/fields/relationships/metas完整读取hash及passkey凭据身份相同，application.env仅CMS_IMAGE_TAG改变；没有改文章状态、正文、认证或TOTP配置。
+
+新镜像真实构建、镜像hash/运行模块回归、公网JS/CSS与容器字节比较通过。正式域名实际公开界面使用合成API响应做浏览器验收：已发布/私密/旧工作草稿标签、已发布路径只读及手动保存、1280/390/320px无溢出/页面错误。此浏览器验证没有登录真实owner或写生产内容；真实SQL状态另以服务器只读验证。
+
+仅更新CMS容器和后续导出所用builder镜像标签；宿主控制源仍 `1564af9d686b600ee0fd115d774506bcebbb4afe`，没有安装旧Typecho I18n补丁。访客release `20261013T114104Z-4df7482c`、previous `20261013T074102Z-c53bf3d9` 保持，未触发访客重建或CDN任务。旧镜像 `andy-blog-cms:cms-77d0f090f9a0`、私有配置及回执保留；构建监视path已恢复。
+
+候选在切换前因解包目录权限0700导致node用户读不到源码而被拦下，正式旧容器未变更。最终复用已验证off-box基础镜像（ID `sha256:08135f7edc63e1cdbe10881d98db9f0c468ea7cc24c4b009ed29f6591584a9c6`），只追加源目录0755权限层；没有在VPS编译前端。运行镜像所有CMS源码与commit归档逐文件hash一致；node身份读取/回归通过。基础镜像、权限层Dockerfile/脚本及旧正式镜像私有保留，最终镜像ID以上文为准。后续解包须保留归档目录权限或显式设置0755，不能在umask077下依赖Python data filter恢复目录mode。
+
+
+记录日：2026-10-13。当前CMS为正式写入端，原Typecho停止且restart=no。访客release `20261013T114104Z-4df7482c`，previous `20261013T074102Z-c53bf3d9`。运行CMS镜像 `andy-blog-cms:cms-fde5350ff066`，来源commit `8995f57` 的过滤归档tree `fde5350ff06620a2d4a4d8edc60a2d831e8b2cc3`；宿主控制源仍为历史tree `1564af9d686b600ee0fd115d774506bcebbb4afe`。状态显示修复部署证据见下一节；本地提交包含的I18n补丁未安装到原Typecho。
 
 ## 已部署的遗留映射修复
 
@@ -43,7 +56,7 @@ Cloudflare 会编码邮箱并插入邮箱解码/检测脚本；保留原始完�
 
 每次真实发布核对保存错误/冲突、通用及译文队列、worker、备份/导出、精确版本上线回写、旧URL状态和两家CDN正文。异常先保留现场，按[切换回迁手册](cutover-rollback-runbook.md)处理。备份及阿里云自动刷新/预热已恢复，没有新增观察自动调度。原生后台视觉、实体认证恢复和过期私有预览归档仍待完成；归档/清理按实际授权范围执行。
 
-原数据库、旧镜像/release及私有材料保留，实际删除0；当前根分区可用4.5GB。源码与文档纳入本地实现提交，未推送。本次授权部署、重建及隔离演练已完成，P5观察和下线阶段尚未完成。最新运行回执为服务器私有 `final-deployment-receipt.json`。
+原数据库、旧镜像/release及私有材料保留，实际删除0；显示修复传输前根分区可用4.5GB；此项是历史容量记录。源码与文档纳入本地实现提交，未推送。本次授权部署、重建及隔离演练已完成，P5观察和下线阶段尚未完成。最新运行回执为服务器私有 `final-deployment-receipt.json`。
 
 ## 2026-10-13 本地源码归档与状态显示修复
 

@@ -163,7 +163,7 @@ Remaining Medium / Low findings and remediations follow the audit reports.
 
 ### 自研 CMS 本地实施
 
-文档入口见 [docs/cms/](./docs/cms/README.md)，包括[完整方案 v2](./docs/cms/design-v2-2026-10-10.md)和 [Agent 执行计划 v2](./docs/cms/agent-plan-v2-2026-10-10.md)。2026-10-13生产写作与审批已切到自研 CMS，旧 Typecho 停止保留；当前静态 release `20261013T114104Z-4df7482c`。文章/闲话独立编辑、浏览器实时预览、草稿自动保存及生产发布链已上线。72条遗留映射补齐并随发布自动同步，三处855次请求和隔离恢复通过；14天观察尚未结束。最新证据与边界见[观察记录](./docs/cms/observation-2026-10-13.md)，运行接口见[本地手册](./docs/cms/local-runbook.md)，恢复操作见[切换回迁手册](./docs/cms/cutover-rollback-runbook.md)。实现纳入本地提交，未推送；生产后续修复状态见观察记录。
+文档入口见 [docs/cms/](./docs/cms/README.md)，包括[完整方案 v2](./docs/cms/design-v2-2026-10-10.md)和 [Agent 执行计划 v2](./docs/cms/agent-plan-v2-2026-10-10.md)。2026-10-13生产写作与审批已切到自研 CMS，旧 Typecho 停止保留；当前静态 release `20261013T114104Z-4df7482c`。文章/闲话独立编辑、浏览器实时预览、草稿自动保存及生产发布链已上线。72条遗留映射补齐并随发布自动同步，三处855次请求和隔离恢复通过；14天观察尚未结束。最新证据与边界见[观察记录](./docs/cms/observation-2026-10-13.md)，运行接口见[本地手册](./docs/cms/local-runbook.md)，恢复操作见[切换回迁手册](./docs/cms/cutover-rollback-runbook.md)。实现提交8995f57已本地保留，未推送；状态标签误判已修复并部署，详情见观察记录。
 
 ### 架构
 
