@@ -2,6 +2,8 @@
 import BaseLayout from "../../layouts/BaseLayout.astro";
 import Comments from "../../components/Comments.astro";
 import AboutProfile from "../../components/AboutProfile.astro";
+import { getCollection } from 'astro:content';
+const page = (await getCollection('pages')).find(p => p.data.canonicalPath === '/about/');
 ---
 <BaseLayout
   title="About · AndyYan"
@@ -15,7 +17,7 @@ import AboutProfile from "../../components/AboutProfile.astro";
       <p class="profile-kicker">ABOUT / WHO</p>
       <h1>About</h1>
     </header>
-    <AboutProfile lang="en" />
+    <AboutProfile lang="en" config={page?.data.pageConfig} />
   </article>
   <Comments commentKey="/about/" entryWritable={true} />
 </BaseLayout>

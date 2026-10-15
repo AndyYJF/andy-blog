@@ -1,6 +1,8 @@
 ---
 import '../styles/cms.css';
 import '../styles/app.css';
+import '../styles/joe-original.css';
+import '../styles/joe-port.css';
 const { page = 'editor' } = Astro.props;
 ---
 <!doctype html>
@@ -20,7 +22,8 @@ const { page = 'editor' } = Astro.props;
       </a>
       <nav aria-label="后台导航">
         <a href="/" aria-current={page === 'editor' ? 'page' : undefined}>文章</a>
-        <a href="/moments/" aria-current={page === 'moments' ? 'page' : undefined}>闲话</a>
+        <a href="/pages/" aria-current={page === 'pages' ? 'page' : undefined}>独立页</a>
+      <a href="/moments/" aria-current={page === 'moments' ? 'page' : undefined}>闲话</a>
         <a href="/settings/" aria-current={page === 'settings' ? 'page' : undefined}>账户设置</a>
         <button id="logout" hidden>退出</button>
       </nav>

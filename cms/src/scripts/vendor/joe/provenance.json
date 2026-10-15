@@ -1,0 +1,33 @@
+{
+  "themeVersion": "7.7.1",
+  "author": "Joe",
+  "upstream": "https://github.com/HaoOuBa/Joe",
+  "packageLicenseDeclaration": "ISC",
+  "originalFiles": [
+    {
+      "file": "js/_tools.js",
+      "sha256": "c6f526962ffcee9e3e37c9d5407564394517cb298eee5beb1bb066603b8802fb"
+    },
+    {
+      "file": "json/character.json",
+      "sha256": "6264da38c452ad9dca6cfb9963b30f235280b87775f472dcf056643f0bf1ab82"
+    },
+    {
+      "file": "json/emoji.json",
+      "sha256": "6ae54b6b1a2a48cadc6c8bf048616acc500c7b42c5269dc1b4d81a97184dec09"
+    },
+    {
+      "file": "js/_actions.js",
+      "sha256": "65beb8c5e78c9610e60798574efc5dd7025af4b0438d09f975f756b452466ef6"
+    },
+    {
+      "file": "css/joe.write.min.css",
+      "sha256": "6c10d3d7f9f89fa0553e366a4faaf8def3ab0b87fb4206b325986b0178128d70"
+    }
+  ],
+  "adaptations": [
+    "Current CodeMirror command import",
+    "Scoped DOM adapter factory instead of jQuery global",
+    "CMS save/upload/preview and lifecycle adapter"
+  ]
+}

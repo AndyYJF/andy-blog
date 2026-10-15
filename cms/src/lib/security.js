@@ -3,6 +3,7 @@ import { HttpError, transaction } from './db.js';
 export const randomToken = () => crypto.randomBytes(32).toString('base64url');
 export const tokenHash = (value) => crypto.createHash('sha256').update(String(value)).digest('hex');
 export const unixNow = () => Math.floor(Date.now() / 1000);
+export const ADMIN_SESSION_SECONDS = 12 * 60 * 60;
 export function securityConfig(env = process.env) {
   const raw = env.CMS_ORIGIN;
   if (!raw) throw new Error('CMS_ORIGIN required');
@@ -80,8 +81,8 @@ export async function createSession(conn, scope = 'admin', { reauth = true } = {
   const token = randomToken(),
     csrf = randomToken(),
     now = unixNow(),
-    ttl = scope === 'rebind' ? 600 : 1800,
-    absolute = scope === 'rebind' ? 600 : 43200;
+    ttl = scope === 'rebind' ? 600 : ADMIN_SESSION_SECONDS,
+    absolute = scope === 'rebind' ? 600 : ADMIN_SESSION_SECONDS;
   await conn.query(
     'INSERT INTO cms_sessions(session_hash,csrf_token,scope,created_at,expires_at,absolute_expires,reauth_at) VALUES(?,?,?,?,?,?,?)',
     [tokenHash(token), tokenHash(csrf), scope, now, now + ttl, now + absolute, reauth ? now : 0],
@@ -102,7 +103,7 @@ export async function sessionFor(conn, cookies, { scope = 'admin', recent = fals
   if (session.scope === 'admin')
     await conn.query(
       'UPDATE cms_sessions SET expires_at=LEAST(absolute_expires,?) WHERE session_hash=?',
-      [now + 1800, hash],
+      [now + ADMIN_SESSION_SECONDS, hash],
     );
   return session;
 }
@@ -123,7 +124,7 @@ export function setSessionCookie(cookies, token) {
     secure: cfg.secure,
     httpOnly: true,
     sameSite: 'strict',
-    maxAge: 43200,
+    maxAge: ADMIN_SESSION_SECONDS,
   });
 }
 export function setFlowCookie(cookies, token) {

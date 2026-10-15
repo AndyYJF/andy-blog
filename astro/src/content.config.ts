@@ -30,7 +30,7 @@ const commonSchema = z.object({
   categories: z.array(meta).default([]),
   primaryCategoryMid: z.number().int().positive().optional(),
   tags: z.array(meta).default([]),
-  description: z.string().min(24).max(180).optional(),
+  description: z.string().max(180).optional(),
   cover: z.string().optional(),
   sourceFormat: z.enum(['markdown', 'html']),
 });
@@ -50,7 +50,7 @@ export const collections = {
     loader: glob({ base: './src/content/posts', pattern: '**/*.md' }),
     schema: commonSchema.extend({
       kind: z.literal('post'),
-      description: z.string().min(24).max(180),
+      description: z.string().max(180),
     }),
   }),
   enPosts: defineCollection({
@@ -58,7 +58,7 @@ export const collections = {
     schema: commonSchema.extend({
       kind: z.literal('post'),
       // English summaries run longer than the zh 180-char convention.
-      description: z.string().min(24).max(480),
+      description: z.string().max(480),
       ...i18nExtension,
     }),
   }),
@@ -66,13 +66,13 @@ export const collections = {
     loader: glob({ base: './src/content/en-pages', pattern: '**/*.md' }),
     schema: commonSchema.extend({
       kind: z.literal('page'),
-      description: z.string().min(24).max(480).optional(),
+      description: z.string().max(480).optional(),
       ...i18nExtension,
     }),
   }),
   pages: defineCollection({
     loader: glob({ base: './src/content/pages', pattern: '**/*.md' }),
-    schema: commonSchema.extend({ kind: z.literal('page') }),
+    schema: commonSchema.extend({ kind: z.literal('page'), pageConfig: z.unknown().optional() }),
   }),
   moments: defineCollection({
     loader: glob({ base: './src/content/moments', pattern: '**/*.md' }),

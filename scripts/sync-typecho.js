@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { managedPageKind, readManagedPage } from './lib/managed-pages.js';
 /**
  * Stage 1 sync: fixed SNAPSHOT_EPOCH → Content Collections markdown.
  * Sources: FIXTURE_PATH (JSON) or MySQL (DB_*). Never invent routeIds for known CIDs.
@@ -298,7 +299,7 @@ function buildMomentMarkdown(item, route, images, topics) {
   };
 }
 
-function buildMarkdown(item, route, rels, cover) {
+function buildMarkdown(item, route, rels, cover, fields = []) {
   const { body, sourceFormat, shortcodeHits, headingFixes, fenceRemaps, contentRepairs, joeTaskMarkers } = prepareArticleBody(item);
 
   const fm = {
@@ -317,8 +318,10 @@ function buildMarkdown(item, route, rels, cover) {
     tags: rels.tags,
     sourceFormat,
   };
-  if (item.type === 'post') fm.description = deriveDescription(body);
+  if (item.type === 'post') fm.description = deriveDescription(body) || String(item.title || '').trim().slice(0, 180);
   if (cover) fm.cover = cover;
+  const managedKind = managedPageKind(route, item);
+  if (managedKind) fm.pageConfig = readManagedPage(fields.filter(f => Number(f.cid) === Number(item.cid)), managedKind);
 
   const dumped = yaml.dump(fm, {
     lineWidth: -1,
@@ -441,7 +444,7 @@ async function main() {
 
     const rels = relationsFor(item.cid, snapshot.relations);
     const cover = coverFor(item.cid, snapshot.fields);
-    const { markdown: md, shortcodeHits, headingFixes, fenceRemaps, contentRepairs, joeTaskMarkers } = buildMarkdown(item, route, rels, cover);
+    const { markdown: md, shortcodeHits, headingFixes, fenceRemaps, contentRepairs, joeTaskMarkers } = buildMarkdown(item, route, rels, cover, snapshot.fields);
     const outName = `${route.routeId}.md`;
     const outDir = item.type === 'post' ? postsDir : pagesDir;
     await atomicWriteText(path.join(outDir, outName), md);

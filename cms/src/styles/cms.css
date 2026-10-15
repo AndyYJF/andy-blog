@@ -731,6 +731,8 @@ dialog label {
   .app-header {
     padding: 12px 16px;
     gap: 8px;
+    flex-direction: column;
+    align-items: flex-start;
   }
   .brand-mark {
     width: 30px;
@@ -743,7 +745,15 @@ dialog label {
     display: none;
   }
   .app-header nav {
+    width: 100%;
+    margin-left: 0;
+    justify-content: space-between;
     gap: 2px;
+  }
+  .app-header nav a,
+  .app-header nav button {
+    white-space: nowrap;
+    flex-shrink: 0;
   }
   .app-header nav a {
     padding: 7px;

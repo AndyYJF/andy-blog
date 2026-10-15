@@ -14,7 +14,9 @@ Node 要求 `>= 22.12`。根目录 `package.json` 管同步、门禁、nginx、C
 
 ## 自研 CMS
 
-规划入口：[docs/cms/README.md](docs/cms/README.md)。完整方案与 Agent 执行计划 v2 已归档；独立 `cms/`、契约与双向迁移、双来源导出、通用 outbox 和隔离正式预览已在本地实现。实际完成证据及边界见 [progress](docs/cms/progress.md)；运行/切换见 [local-runbook](docs/cms/local-runbook.md) 与 [cutover-rollback-runbook](docs/cms/cutover-rollback-runbook.md)。2026-10-13 已完成获授权的生产切换：CMS authoring、导出/译文/观察/备份成组切换、正式 release 和阿里云精确 URL 自动刷新已恢复。工作草稿和独立闲话已通过隔离 SQL/浏览器，职业规划 CID141仍是草稿；原 Typecho 用户/options/评论及拒写触发器保留。当前静态release `20261013T114104Z-4df7482c`；72条遗留映射及发布后同步已部署，全部212映射经三处入口复验。隔离Typecho原生HTTP及38表CMS私有恢复完成；原停止Typecho尚未安装已验证的I18n回调补丁，实际回迁前必须安装并验证。实体认证恢复、原生后台视觉及14天真实使用观察尚未完成，最新证据见[observation](docs/cms/observation-2026-10-13.md)。CMS状态标志字符串零的修复已通过本地提交8995f57构建并部署（镜像cms-fde5350ff066）；未改变内容和认证，访客release保持。生产授权仍遵守下方规则。
+规划入口：[docs/cms/README.md](docs/cms/README.md)。完整方案与 Agent 执行计划 v2 已归档；独立 `cms/`、契约与双向迁移、双来源导出、通用 outbox 和隔离正式预览已在本地实现。实际完成证据及边界见 [progress](docs/cms/progress.md)；运行/切换见 [local-runbook](docs/cms/local-runbook.md) 与 [cutover-rollback-runbook](docs/cms/cutover-rollback-runbook.md)。2026-10-13 已完成获授权的生产切换：CMS authoring、导出/译文/观察/备份成组切换、正式 release 和阿里云精确 URL 自动刷新已恢复。工作草稿和独立闲话已通过隔离 SQL/浏览器，职业规划 CID141仍是草稿；原 Typecho 用户/options/评论及拒写触发器保留。当前静态release `20261014T124431Z-bb937fec`；72条遗留映射及发布后同步已部署，全部212映射经三处入口复验。隔离Typecho原生HTTP及38表CMS私有恢复完成；原停止Typecho尚未安装已验证的I18n回调补丁，实际回迁前必须安装并验证。实体认证恢复、原生后台视觉及14天真实使用观察尚未完成，最新证据见[observation](docs/cms/observation-2026-10-13.md)。CMS状态标志字符串零的修复已通过本地提交8995f57构建并部署（镜像cms-fde5350ff066）；未改变内容和认证，访客release保持。生产授权仍遵守下方规则。
+
+2026-10-14：获授权只更新正式CMS应用，当前镜像 `andy-blog-cms:cms-session-9a69c4cc2861`，直接移植Joe 7.7.1工具/样式，含实时预览、草稿自动保存以及普通文章默认“所有文章”（独立页除外、已有选择保留）。同日获授权取消文章摘要24字最低长度，CMS/控制构建源/独立正式预览源一致；短文保留真实摘要，无法提取时用标题兜底，正文和摘要均不设发布最低字数。内容/认证保持，CID9004随后由用户自行清空密码并公开发布；CMS字数修复部署时保留访客release；用户随后发布CID9004，自动构建已切换新的访客release。CMS应用源码来自未提交归档树 `c89a1e797d4fcb8808b0cb56ad11a98924a7fb68`，没有新Git提交/推送。验证与回滚见[Joe完整冒烟及部署](docs/cms/joe-editor-smoke-2026-10-14.md)。
 
 ## 必须遵守
 
@@ -66,7 +68,7 @@ Node 要求 `>= 22.12`。根目录 `package.json` 管同步、门禁、nginx、C
 
 三个集合共用字段见 `astro/src/content.config.ts`：`kind`、`title`、`legacyCid`、`canonicalPath`（以 `/` 开头和结尾）、`commentKey`、`feedGuid`、`allowComment`、`allowFeed`、`pubDate`、`updatedDate`、`categories`、`tags`、`cover`、`sourceFormat`（`markdown` 或 `html`）。
 
-- 文章的 `description` 必填，24–180 字。
+- 文章的 `description` 必填，最多 180 字，不设最低长度；优先提取正文，无法提取时用标题兜底。
 - 闲话的 `description` 是 8–180 字，另有 `edited`、`images`、`topics`。
 - 封面图字段是可选字符串。列表页有封面才渲染；分享图逻辑见上文 `thumb`。
 - 公开订阅（RSS 和 llms）用 `allowFeed`。排序是新的在前，然后按 `legacyCid`。
@@ -143,3 +145,19 @@ Off-box 加速：Mermaid 经持久 Beoe Map 缓存（`astro/.cache/beoe-cache.js
 改了 CDN 固定路径：跑 `npm run cdn:purge:test` 和 `npm run cdn:aliyun:test`。
 
 上线之后用公网 URL 看状态码、`Content-Type` 和 body 是否是新的。阿里云响应头里的中文在 Windows 控制台可能乱码，以响应头和字节长度判断，不要据此改文件编码。
+
+2026-10-14后续：用户真实公开发布暴露outbox内网回调被HTTPS校验误拒绝，已加入显式单标签Docker源/9000/精确hooks路径白名单并保留HMAC。发布消费者独立镜像 `cms-outbox-e2e98fc049eb`，控制源修订 `e2e98fc049eb01e9f6fd6aaa7438ff5682138e14`；CMS应用仍 `cms-short-c89a1e797d4f`。原事件1 accepted并自动重建成功，当前release `20261014T101709Z-71a6f096`，previous `releases/20261013T114104Z-4df7482c`，文章公网200与release正文一致。自动阿里云398URL刷新/30预热已提交；不将submitted当作全边缘Complete。证据与回滚仍见Joe冒烟报告。
+
+2026-10-14登录保持更新：按用户要求将admin后端闲置期限与绝对期限/Cookie统一12小时，敏感操作5分钟重新验证、恢复重绑10分钟不变。CMS应用镜像 `andy-blog-cms:cms-session-9a69c4cc2861`，应用/控制源树 `9a69c4cc28616ce3d47a44452fe4db4ba024f260`（单security文件覆盖）；消费者仍 `cms-outbox-e2e98fc049eb`。内容/账号/passkey保留；有效旧会话仍按原绝对截止，已过期会话需重新登录。4项时间边界回归与Linux候选通过，运行镜像及公网资源复验，访客release不变。证据与回滚见Joe冒烟报告。
+
+待修复（2026-10-14晚）：CMS已删除CID9004（change9/outbox2accepted），但其静态下线构建移除旧archives/9004映射，被无人值守遗留策略保护拦住，重试耗尽后servicefailed；监听器仍active/waiting，访客current仍71a6f096且测试页尚在旧release。不要把该accepted误报为删除已上线。12小时登录会话部署独立成功，未绕过遗留保护。
+
+已修复上述删除问题（2026-10-14晚）：旧链接生成器保留post/page/moment墓碑的既有aliases/原目标，终点404；发布比较器未改，新旧完整nginx字节一致。控制源树 `b97a92a398a3eaa11eb48c3a012e44254599144e`，单生成器覆盖。删除重建成功，当前release `20261014T124431Z-bb937fec`，previous `releases/20261014T101709Z-71a6f096`；CMS9004已无记录，正文/列表/RSS/sitemap/llms下线，源站、国内公网、海外节点404；自动阿里云398刷新/30预热已提交且旧URL在刷新中。前文“待修复”属历史诊断，现已关闭。CMS12小时登录镜像及outbox消费者保持，回滚源码保留，证据见Joe冒烟报告。
+
+### CMS 独立页入口（2026-10-14）
+
+CMS 后台 /pages/ 独立管理 page 类型的列表、新建与 Joe 编辑；文章 / 只请求 kind=post，闲话仍在 /moments/。content/list 的 kind=post|page|all 在 SQL LIMIT 200 之前筛选，省略参数保留混合契约；两处保存后刷新遵守当前类型。新文章默认“所有文章”，新独立页不默认选择，已有关系不迁移。页面发布仍需已登记真实 CID 路由。参见 docs/cms/standalone-pages-2026-10-14.md；本次仅更新 CMS 镜像，不改变访客站控制源或路由。
+
+### 关于与友链可编辑配置（2026-10-14）
+
+关于 CID 2 与友链 CID 5 在 CMS「独立页」使用专用表单，权威数据为 cms_fields.page_config，经过同步写入 pages 的 frontmatter.pageConfig；中英文 Astro 页面读取同一份已验证配置。旧 Typecho 正文保留历史，data/friends.json 和 managed-pages-baseline 只作历史/未初始化兜底，不要手改它们替代后台保存。已发布页面手动保存后走原 outbox 重建；整页预览需先保存。初始化以原线上 release bb937fec 为准，已上线 release 20261014T155322Z-01fe4c5b，CMS 镜像 cms-managed-d53d0d645b40；源码为未提交覆盖树 d53d0d645b40af0681eed17126cc037476402c70。验证范围、回滚与使用方法见 docs/cms/managed-pages-2026-10-14.md。

@@ -30,13 +30,13 @@ DDL 使用独立临时账号运行 `cms/bin/migrate.mjs`，要求 `CMS_MIGRATION
 
 彻底丢失材料只能离线恢复：先私有备份，然后使用 `cms/bin/recover-admin.mjs --target-db NAME --backup-confirmed --revoke-old-materials` 和新的 `CMS_BOOTSTRAP_OUTPUT`。该命令撤销旧凭据、会话、TOTP 与恢复码，重新生成短期初始化链接；没有公开 reset 接口。
 
-cookie 为 HttpOnly、SameSite=Strict，HTTPS 使用 Secure 与 __Host- 前缀。admin 会话滑动30分钟、绝对12小时；变更请求检查固定 Origin 和 CSRF。匿名认证与恢复有持久化限速，account 维度不会因伪造代理 IP 绕过；部署代理须覆盖客户端转发头。
+cookie 为 HttpOnly、SameSite=Strict，HTTPS 使用 Secure 与 __Host- 前缀。admin 登录会话有效12小时，空闲也不会在30分钟退出；Cookie与后端到期时间一致，最长从登录开始计12小时。passkey凭据本身不设此到期时间；敏感凭据操作仍需5分钟内重新验证，恢复重绑会话仍为10分钟；变更请求检查固定 Origin 和 CSRF。匿名认证与恢复有持久化限速，account 维度不会因伪造代理 IP 绕过；部署代理须覆盖客户端转发头。
 
 ## 保存与预览
 
 所有内容/字段/关系/修订操作使用 expectedRevision，过期返回409，当前输入保留。按2026-10-12用户试用反馈，普通草稿停止输入3秒后自动保存；已发布/私密/待审核/隐藏内容仍显式保存，草稿改为公开状态也需明确保存或发布。保存保持同一编辑器、光标和撤销记录，请求期间继续输入会在下一轮保存，不用旧响应重建编辑器。冲突、会话或维护错误会暂停自动保存并保留输入；混合换行先明确规范化。译文只自动保存新草稿版本，不改变批准指针，批准与启用仍由用户操作。无改动路径返回 noop，不重写正文。编辑器保留 marker、UTF-8、硬换行空格与尾空行；混合换行实际修改前需明确选择 LF/CRLF，显示规范化说明。既有 HTML 正文、历史子草稿正文只读；闲话使用独立 `/moments/` 面板，普通文章接口禁止修改闲话或互相转换类型。未关联父文章的旧 `post_draft` 按工作草稿显示、可编辑并自动保存；首次保存保留原始修订，再使用 `post/draft`，明确发布时才变为公开。有父文章的历史子草稿继续只读。正文转换只发生在 preview/build，不进入保存链路。
 
-新文章需标题、slug 与能由真实转换管线生成24字说明的正文。历史路由不另造 ID；独立页须先登记真实 CID。已处于 tombstone 的普通文章不能通过 CMS 静默重用，维护者需在权威路由树确认原条目后启用。新文章作者由 `CMS_COMPAT_AUTHOR_ID` 指定；不迁移 Typecho 用户和认证数据。
+新文章需标题与唯一 slug；正文/摘要不设最低字数。摘要优先提取正文，无法提取时用标题兜底。正式预览同样不设最低字数。历史路由不另造 ID；独立页须先登记真实 CID。已处于 tombstone 的普通文章不能通过 CMS 静默重用，维护者需在权威路由树确认原条目后启用。新文章作者由 `CMS_COMPAT_AUTHOR_ID` 指定；不迁移 Typecho 用户和认证数据。
 
 完整修订包含内容全部列、字段全部行、关系；恢复是新 CAS 保存。历史额外字段列与未知字段类型只读保留，私有迁移包保留它们。分类/标签删除同时更新关联内容版本/修订，避免旧标签页覆盖。
 
@@ -76,3 +76,11 @@ POST：auth/{bootstrap,login,reauth,add,rebind}/{options,verify}、auth/recover/
 正式 Docker CMS 必须设置 `CMS_DATA_DIR` 为安装后控制树的 `data/`，只读挂载到 `/app/data`；不能长期读取镜像构建时的旧 route-map。重建回写两份路由表后保持0644，CMS随请求读取当前映射，确保新文章发布后的路径身份与新增独立页登记也能被识别。配置目录不含认证材料；CLI迁移使用独立角色和明确目标。
 
 闲话面板已补回原插件的更新状态与失败重试入口：折叠区显示最近十次全站发送状态，失败事件可通过现有 CAS/认证发布接口重试，发送成功不冒充网站已完成构建；构建进度链接沿用现有私有状态页。
+
+### Docker 内网发布回调
+
+生产既有 rebuild-api 是 Docker 内网 HTTP 服务。需要在私有配置显式设置 `CMS_REBUILD_INTERNAL_ORIGIN`，仅接受一个单标签 Docker 主机的9000端口，并与 `CMS_REBUILD_URL` 的源和 `/hooks/rebuild` 路径精确匹配；公共 HTTP 不开放，HMAC 签名继续校验。HTTPS/loopback不需要此选项。`CMS_OUTBOX_IMAGE_TAG` 可独立指定消费者不可变镜像，避免只更新CMS应用时消费者仍运行旧代码。发布队列accepted仅证明构建请求接收；还需看到新release、文章公网正文以及CDN状态。
+
+### 公开文章删除与撤回
+
+删除/撤回后的canonical静态正文移除，列表、RSS、sitemap与搜索跟随公开快照更新。旧archives/query链接保留原跳转目标和配置状态，终点返回404；route-map墓碑不是公开正文。旧canonical继续列入精确CDN刷新，404不预热。不要通过移除旧映射或放宽compare-nginx-policy来处理下线，accepted也不代表公网已完成下线。

@@ -1,3 +1,4 @@
+import { mountManagedPage } from './managed-page-editor.js';
 import { effectiveStatus, isPublished } from '../lib/content-status.js';
 import { mountMoments } from './moments.js';
 import { EditorState, Compartment } from '@codemirror/state';
@@ -15,9 +16,9 @@ import { markdown } from '@codemirror/lang-markdown';
 import { syntaxHighlighting, HighlightStyle } from '@codemirror/language';
 import { tags } from '@lezer/highlight';
 const joeHighlight = HighlightStyle.define([
-  { tag: tags.heading, color: '#d9e2f0', fontWeight: 'bold' },
-  { tag: tags.strong, color: '#d9e2f0', fontWeight: 'bold' },
-  { tag: tags.emphasis, color: '#d9e2f0', fontStyle: 'italic' },
+  { tag: tags.heading, class: 'cmt-heading', color: '#e06c75' },
+  { tag: tags.strong, class: 'cmt-strong', color: '#d19a66' },
+  { tag: tags.emphasis, class: 'cmt-emphasis', color: '#c678dd' },
   { tag: [tags.link, tags.url], color: '#82b8f4', textDecoration: 'underline' },
   { tag: tags.monospace, color: '#eac27a' },
   { tag: [tags.meta, tags.processingInstruction], color: '#c8a9ed' },
@@ -30,12 +31,15 @@ import { startRegistration, startAuthentication } from '@simplewebauthn/browser'
 import { editorModel, serializeEditor } from '../lib/editor-model.js';
 import { createLivePreview } from './live-preview.js';
 import { createBrowserRenderer } from './browser-renderer.js';
-import { mountMarkdownToolbar } from './markdown-toolbar.js';
+import { mountJoeEditor } from './joe-editor-port.js';
 import { mountEditorPresentation } from './editor-presentation.js';
 
 const app = document.querySelector('#app'),
   notice = document.querySelector('#notice'),
   page = document.body.dataset.page;
+const editorKind = page === 'pages' ? 'page' : 'post',
+  editorLabel = editorKind === 'page' ? '独立页' : '文章',
+  editorListApi = 'content/list?kind=' + editorKind;
 const contentLabel = (value) =>
   ({
     post: '文章',
@@ -60,6 +64,9 @@ let csrf = '',
   normalizeTo,
   articlePreview,
   editorPresentation,
+  joeEditor,
+  managedEditor,
+  joeUploadImage,
   autosaveTimer,
   savingPromise,
   autosavePaused = false,
@@ -231,29 +238,38 @@ function mayDiscard() {
   return !(dirty || translationDirty) || confirm('当前输入尚未保存。确定离开？');
 }
 async function renderEditorList() {
-  const [rows, metas] = await Promise.all([api('content/list'), api('metas/list')]);
-  app.innerHTML = `<div class="workspace"><div class="document-nav"><div class="toolbar"><button id="new" class="primary">新建文章</button><button id="metas">分类/标签</button></div><details class="sidebar"><summary>选择文章</summary><ol>${rows.map((r) => `<li><button data-cid="${r.cid}">${esc(r.title || '无题')}<small>${esc(contentLabel(r.type))} · ${esc(contentLabel(effectiveStatus(r)))} · #${r.cid}</small></button></li>`).join('')}</ol></details></div><section class="editor-panel" id="document"><h1>开始写作</h1><p>选择文章，或新建草稿。</p></section></div>`;
-  on('#new', 'click', () => {
-    if (mayDiscard())
-      openDocument(
+  managedEditor?.dispose();
+  managedEditor = undefined;
+  joeEditor?.dispose();
+  joeEditor = undefined;
+  const [rows, metas] = await Promise.all([api(editorListApi), api('metas/list')]);
+  app.innerHTML = `<div class="workspace"><div class="document-nav"><div class="toolbar"><button id="new" class="primary">新建${editorLabel}</button><button id="metas">分类/标签</button></div><details class="sidebar"><summary>选择${editorLabel}</summary><ol>${rows.map((r) => `<li><button data-cid="${r.cid}">${esc(r.title || '无题')}<small>${esc(contentLabel(r.type))} · ${esc(contentLabel(effectiveStatus(r)))} · #${r.cid}</small></button></li>`).join('')}</ol></details></div><section class="editor-panel" id="document"><h1>${editorKind === 'page' ? '管理独立页' : '开始写作'}</h1><p>选择${editorLabel}，或新建草稿。</p></section></div>`;
+  on('#new', 'click', async () => {
+    if (!mayDiscard()) return;
+    const latestMetas = await api('metas/list'),
+      defaultCategory = editorKind === 'post'
+        ? latestMetas.find(meta => meta.type === 'category' && meta.name?.trim() === '所有文章')
+        : undefined;
+    await openDocument(
         {
           row: {
             title: '',
             slug: '',
             text: '<!--markdown-->\n',
-            type: 'post',
+            type: editorKind,
             status: 'draft',
             allowComment: '1',
             allowFeed: '1',
             password: null,
           },
           fields: [],
-          metaIds: [],
+          metaIds: defaultCategory ? [Number(defaultCategory.mid)] : [],
           revision: null,
           readOnly: false,
         },
-        metas,
+        latestMetas,
       );
+    if (editorKind === 'page') announce('独立页保存后取得 CID；发布前需登记既有路由表');
   });
   on('#metas', 'click', async () => metaDialog(await api('metas/list')));
   document.querySelectorAll('[data-cid]').forEach((button) =>
@@ -293,7 +309,14 @@ const decorations = ViewPlugin.fromClass(
   { decorations: (v) => v.decorations },
 );
 async function openDocument(data, metas) {
+  if (editorKind === 'page' ? data.row.type !== 'page' : !['post', 'post_draft'].includes(data.row.type))
+    throw new Error('请在对应的文章或独立页入口编辑');
+  managedEditor?.dispose();
+  managedEditor = undefined;
+  document.querySelector('.sidebar')?.removeAttribute('open');
   clearTimeout(autosaveTimer);
+  joeEditor?.dispose();
+  joeEditor = undefined;
   editorPresentation?.dispose();
   articlePreview?.dispose();
   articlePreview = undefined;
@@ -307,6 +330,11 @@ async function openDocument(data, metas) {
   normalizeTo = undefined;
   dirty = false;
   touched = new Set();
+  if (data.managedPage) {
+    managedEditor = mountManagedPage({root: document.querySelector('#document'), data, api, announce,
+      setDirty: value => { dirty = value; }, setSaving: value => { savingPromise = value; }, refreshList: refreshArticleList});
+    return;
+  }
   document.querySelector('#document').innerHTML =
     `<div class="toolbar"><button id="save" class="primary">保存</button><button id="publish">发布</button><button id="translations" ${data.row.cid ? '' : 'disabled'}>译文</button><button id="delete" class="danger" ${data.row.cid ? '' : 'disabled'}>删除</button><span id="autosave-status" class="status" role="status"></span><span class="status" id="save-status">${data.row.cid ? `#${data.row.cid} · 版本 ${data.revision}` : '新草稿'}</span></div><div class="editor-meta"><label>标题<input id="title" maxlength="200" value="${esc(data.row.title)}"/></label><label>slug<input id="slug" maxlength="200" value="${esc(data.row.slug)}"/></label><label>状态<select id="status">${['draft', 'publish', 'private', 'waiting', 'hidden'].map((s) => `<option ${s === effectiveStatus(data.row) ? 'selected' : ''}>${s}</option>`).join('')}</select></label></div><div class="toolbar"><label><input type="checkbox" id="source-mode"/> 源码模式</label><span id="preview-status">交互预览</span></div><div id="newline-warning" ${model.mixed ? '' : 'hidden'} class="warning">检测到混合换行：${esc(JSON.stringify(model.counts))}。无改动将保留原文。实际编辑需明确规范化。<button id="normalize-lf">统一为 LF</button><button id="normalize-crlf">统一为 CRLF</button><pre id="newline-diff"></pre></div>${data.readOnly ? '<p class="warning">旧 HTML、Moments 或历史子草稿正文只读；原文完整保留。</p>' : ''}<div class="split"><div id="code" class="code"></div><iframe id="preview" title="隔离的交互预览" sandbox="allow-scripts"></iframe></div><details><summary>高级设置与修订历史</summary><div class="advanced"><div class="options"><label><input id="allowComment" type="checkbox" ${data.row.allowComment === '1' || data.row.allowComment === 1 ? 'checked' : ''}/> 允许评论</label><label><input id="allowFeed" type="checkbox" ${data.row.allowFeed === '1' || data.row.allowFeed === 1 ? 'checked' : ''}/> 允许订阅</label></div><label>分类 / 标签<select id="meta-select" multiple>${metas.map((m) => `<option value="${m.mid}" ${data.metaIds.includes(Number(m.mid)) ? 'selected' : ''}>${esc(m.type)} · ${esc(m.name)}</option>`).join('')}</select></label><label>自定义字段（JSON，保留历史值）<textarea id="fields">${esc(
       JSON.stringify(
@@ -314,7 +342,7 @@ async function openDocument(data, metas) {
         null,
         2,
       ),
-    )}</textarea></label><label>文章访问密码（留空不设密码）<input id="password" type="password" value="${esc(data.row.password)}" autocomplete="off"/></label><div class="toolbar"><button id="history" ${data.row.cid ? '' : 'disabled'}>查看修订</button><button id="download-raw">导出当前原文</button></div><div id="revision-list"></div></div></details><details><summary>发布记录</summary><p>保存成功、请求已接收和上线是不同状态。202 仅表示请求入队。</p><div id="publish-events"></div></details>`;
+    )}</textarea></label><label>${editorLabel}访问密码（留空不设密码）<input id="password" type="password" value="${esc(data.row.password)}" autocomplete="off"/></label><div class="toolbar"><button id="history" ${data.row.cid ? '' : 'disabled'}>查看修订</button><button id="download-raw">导出当前原文</button></div><div id="revision-list"></div></div></details><details><summary>发布记录</summary><p>保存成功、请求已接收和上线是不同状态。202 仅表示请求入队。</p><div id="publish-events"></div></details>`;
   arrangeJoeLayout(data, metas);
   const mode = new Compartment();
   view = new EditorView({
@@ -442,10 +470,16 @@ async function openDocument(data, metas) {
     refreshPreview: queuePreview,
     measureEditor: () => view.requestMeasure(),
   });
-  mountMarkdownToolbar({
+  joeEditor = mountJoeEditor({
     parent: document.querySelector('.editor-card'),
     editor: () => view,
     readOnly: data.readOnly,
+    onSave: () => save(),
+    onPublish: () => save('publish'),
+    onUpload: (file) => file ? joeUploadImage(file) : document.querySelector('#joe-upload-input')?.click(),
+    onPreview: () => editorPresentation.togglePreview(),
+    onError: announce,
+    title: () => document.querySelector('#title').value,
     onAction: () => {
       editorPresentation.ensureEditor();
       view.requestMeasure();
@@ -572,7 +606,7 @@ async function saveCurrent(status, { automatic }) {
     type: current.row.type,
     patch,
     ...(JSON.stringify(fields) !== JSON.stringify(originalFields) ? { fields } : {}),
-    ...(JSON.stringify(metaIds) !== JSON.stringify(current.metaIds) ? { metaIds } : {}),
+    ...(!current.row.cid || JSON.stringify(metaIds) !== JSON.stringify(current.metaIds) ? { metaIds } : {}),
   };
   for (const key of ['created', 'modified'])
     if (touched.has(key)) {
@@ -715,6 +749,7 @@ async function refreshMetaOptions() {
         '</option>',
     )
     .join('');
+  refreshJoeMetaControls(rows);
 }
 
 async function translationDialog() {
@@ -1047,14 +1082,14 @@ function addUploadControl() {
   button.type = 'button';
   const input = document.createElement('input');
   input.type = 'file';
+  input.id = 'joe-upload-input';
   input.accept = 'image/jpeg,image/png,image/webp';
   input.hidden = true;
   document.querySelector('#source-mode').closest('.toolbar').append(button, input);
   button.addEventListener('click', () => input.click());
-  input.addEventListener('change', async () => {
+  const uploadFile = async (file) => {
     try {
       const docEpoch = documentEpoch;
-      const file = input.files[0];
       if (!file) return;
       if (file.size > 8 * 1024 * 1024) throw new Error('图片最多8 MB');
       button.disabled = true;
@@ -1082,41 +1117,13 @@ function addUploadControl() {
       button.disabled = false;
       input.value = '';
     }
-  });
+  };
+  joeUploadImage = uploadFile;
+  input.addEventListener('change', () => uploadFile(input.files[0]));
 }
 
 async function editor() {
   await renderEditorList();
-  const button = document.createElement('button');
-  button.textContent = '独立页草稿';
-  document.querySelector('#new').parentElement.append(button);
-  button.addEventListener('click', async () => {
-    try {
-      if (!mayDiscard()) return;
-      await openDocument(
-        {
-          row: {
-            title: '',
-            slug: '',
-            text: '<!--markdown-->\n',
-            type: 'page',
-            status: 'draft',
-            allowComment: '1',
-            allowFeed: '1',
-            password: null,
-          },
-          fields: [],
-          metaIds: [],
-          revision: null,
-          readOnly: false,
-        },
-        await api('metas/list'),
-      );
-      announce('独立页保存后取得 CID；发布前需登记既有路由表');
-    } catch (e) {
-      announce(e.message);
-    }
-  });
 }
 function localDateValue(epoch) {
   if (!Number(epoch)) return '';
@@ -1179,7 +1186,7 @@ function enhanceEditorControls() {
       document.querySelector('#' + id).disabled = true;
 }
 async function refreshArticleList() {
-  const rows = await api('content/list'),
+  const rows = await api(editorListApi),
     node = document.querySelector('.sidebar ol');
   if (!node) return;
   node.innerHTML = rows
@@ -1276,6 +1283,18 @@ function arrangeJoeLayout(data, metas) {
     }),
   );
   doc.append(actions);
+  const taxonomy = document.createElement('div');
+  taxonomy.className = 'editor-taxonomy';
+  options.append(taxonomy, slug);
+  refreshJoeMetaControls(metas);
+}
+
+function refreshJoeMetaControls(metas) {
+  const holder = document.querySelector('.editor-taxonomy'),
+    metaSelect = document.querySelector('#meta-select'),
+    previousTags = document.querySelector('#tag-input')?.value,
+    selected = new Set([...metaSelect.selectedOptions].map(option => Number(option.value)));
+  if (!holder) return;
   const categories = document.createElement('section');
   categories.className = 'category-options';
   categories.innerHTML =
@@ -1287,14 +1306,13 @@ function arrangeJoeLayout(data, metas) {
           '<label><input type="checkbox" data-category="' +
           m.mid +
           '" ' +
-          (data.metaIds.includes(Number(m.mid)) ? 'checked' : '') +
+          (selected.has(Number(m.mid)) ? 'checked' : '') +
           '/>' +
           esc(m.name) +
           '</label>',
       )
       .join('') +
     '</div>';
-  const metaSelect = document.querySelector('#meta-select');
   metaSelect.closest('label').hidden = true;
   categories.querySelectorAll('[data-category]').forEach((input) =>
     input.addEventListener('change', () => {
@@ -1308,8 +1326,8 @@ function arrangeJoeLayout(data, metas) {
   const tagInput = document.createElement('input');
   tagInput.id = 'tag-input';
   tagInput.placeholder = '已登记标签，逗号分隔';
-  tagInput.value = metas
-    .filter((m) => m.type === 'tag' && data.metaIds.includes(Number(m.mid)))
+  tagInput.value = previousTags ?? metas
+    .filter((m) => m.type === 'tag' && selected.has(Number(m.mid)))
     .map((m) => m.name)
     .join(', ');
   const datalist = document.createElement('datalist');
@@ -1317,7 +1335,7 @@ function arrangeJoeLayout(data, metas) {
   for (const m of metas.filter((m) => m.type === 'tag'))
     datalist.append(Object.assign(document.createElement('option'), { value: m.name }));
   tagInput.setAttribute('list', 'known-tags');
-  tagInput.addEventListener('input', () => {
+  const updateTags = () => {
     const names = tagInput.value
         .split(/[,，]/)
         .map((v) => v.trim())
@@ -1331,8 +1349,9 @@ function arrangeJoeLayout(data, metas) {
       const m = tags.find((t) => String(t.mid) === option.value);
       if (m) option.selected = names.includes(m.name) || names.includes(m.slug);
     }
-    markDirty('meta-select');
-  });
+  };
+  tagInput.addEventListener('input', () => { updateTags(); markDirty('meta-select'); });
   tagLabel.append(tagInput, datalist);
-  options.append(categories, tagLabel, slug);
+  if (previousTags !== undefined) updateTags();
+  holder.replaceChildren(categories, tagLabel);
 }

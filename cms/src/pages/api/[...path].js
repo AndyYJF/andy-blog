@@ -1,3 +1,5 @@
+import { managedPageKind, readManagedPage } from '../../../../scripts/lib/managed-pages.js';
+import { listContent } from '../../lib/content-list.js';
 import { listMoments, getMoment, saveMoment, deleteMoment } from '../../lib/moments.js';
 import { database } from '../../lib/db.js';
 import { HttpError } from '../../lib/db.js';
@@ -159,16 +161,17 @@ export async function ALL(ctx) {
       );
       result = rows;
     } else if (key === 'content/list' && !post) {
-      const [rows] = await db.query(
-        "SELECT c.cid,c.title,c.type,c.status,c.parent,(COALESCE(c.password,'')<>'') passwordProtected,c.modified,COALESCE(s.revision,1) revision FROM cms_contents c LEFT JOIN cms_content_state s ON s.cid=c.cid LEFT JOIN cms_fields k ON k.cid=c.cid AND k.name='content_kind' WHERE c.type IN ('post','page','post_draft') AND TRIM(COALESCE(k.str_value,''))<>'moment' ORDER BY c.modified DESC,c.cid DESC LIMIT 200",
-      );
-      result = rows;
+      result = await listContent(db, url.searchParams.get('kind') ?? 'all');
     } else if (key === 'moment/list' && !post) result = await listMoments(db, Object.fromEntries(url.searchParams));
     else if (key === 'moment/get' && !post) result = await getMoment(db, url.searchParams.get('cid'));
     else if (key === 'moment/save' && post) result = await saveMoment(db, body);
     else if (key === 'moment/delete' && post) result = await deleteMoment(db, body);
-    else if (key === 'content/get' && !post)
+    else if (key === 'content/get' && !post) {
       result = await readContent(db, url.searchParams.get('cid'));
+      const routes = JSON.parse(await readFile(path.join(repositoryRoot(), 'data/route-map.json'), 'utf8'));
+      const kind = managedPageKind(routes[String(result.row.cid)], result.row);
+      if (kind) result.managedPage = { kind, config: readManagedPage(result.fields, kind), initialized: result.fields.some(f => f.name === 'page_config') };
+    }
     else if (key === 'content/save' && post)
       result = await saveContent(db, body, {
         routeMap: JSON.parse(

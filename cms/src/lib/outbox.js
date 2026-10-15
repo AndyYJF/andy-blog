@@ -38,15 +38,25 @@ export async function finishPublish(db, event, { accepted = false, error = '' } 
   );
   return r.affectedRows === 1;
 }
-export async function sendPublish(event, { url, secret, fetchImpl = fetch, timeout = 5000 }) {
+export async function sendPublish(event, { url, secret, internalOrigin, fetchImpl = fetch, timeout = 5000 }) {
   const endpoint = new URL(url);
+  let trustedInternal = false;
+  if (internalOrigin) {
+    const origin = new URL(internalOrigin);
+    if (
+      origin.origin !== internalOrigin || origin.protocol !== 'http:' ||
+      origin.username || origin.password || origin.pathname !== '/' || origin.search || origin.hash ||
+      !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(origin.hostname) || origin.port !== '9000'
+    ) throw new Error('invalid explicitly configured internal rebuild origin');
+    trustedInternal = endpoint.origin === origin.origin && endpoint.pathname === '/hooks/rebuild' && !endpoint.search && !endpoint.hash;
+  }
   if (
     endpoint.username ||
     endpoint.password ||
     (endpoint.protocol !== 'https:' &&
-      !(endpoint.protocol === 'http:' && ['127.0.0.1', 'localhost'].includes(endpoint.hostname)))
+      !(endpoint.protocol === 'http:' && (['127.0.0.1', 'localhost'].includes(endpoint.hostname) || trustedInternal)))
   )
-    throw new Error('rebuild URL must use HTTPS or loopback without URL credentials');
+    throw new Error('rebuild URL must use HTTPS, loopback or the explicitly configured internal endpoint without URL credentials');
   if (typeof secret !== 'string' || secret.length < 32)
     throw new Error('rebuild signing secret missing or too short');
   const raw = JSON.stringify({
@@ -114,6 +124,7 @@ export async function publishConfig(env = process.env) {
     throw new Error('publishing requires CONTENT_SOURCE=cms and CMS_PUBLICATION_ENABLED=1');
   return {
     url: env.CMS_REBUILD_URL,
+    internalOrigin: env.CMS_REBUILD_INTERNAL_ORIGIN,
     secret: (await fs.readFile(env.CMS_REBUILD_SECRET_FILE, 'utf8')).trim(),
   };
 }

@@ -4,6 +4,7 @@
 
 | 文档 | 用途 |
 | --- | --- |
+| [原版Joe编辑器移植](joe-editor-port-2026-10-14.md) | 本地原资源复用、功能边界及试用证据 |
 | [实施进度](progress.md) | 当前实现、测试证据、限制与未完成事项 |
 | [上线观察与隔离回迁](observation-2026-10-13.md) | 当前release、遗留映射、CDN与恢复证据及观察边界 |
 | [正式切换记录](production-cutover-2026-10-13.md) | 实际上线、验证、服务恢复与剩余边界 |
@@ -21,3 +22,9 @@
 核心入口：[cms](../../cms/)、[统一快照导出](../../scripts/export-content-snapshot.js)、[迁移来源](../../scripts/lib/cms-source.js)、[导入/回迁](../../scripts/lib/cms-import.js)、[影子构建](../../scripts/shadow-cms-build.js)、[构建入口](../../host/blog-rebuild-1panel.sh)、[内容备份](../../host/backup-content-github.sh)、[正式预览服务](../../host/cms-preview/server.mjs)。
 
 关联：[项目 README](../../README.md)、[静态站历史规划](../plan.md)、[既有 i18n 方案](../i18n-plan-v2-2026-09-26.md)、[i18n 最终报告](../i18n-final-report-2026-09-27.md)、[译文撤回手册](../i18n-withdrawal-runbook.md)。历史完成项保留原范围，不当作新 CMS 的生产证明。
+
+- [Joe 编辑器完整冒烟测试（2026-10-14）](joe-editor-smoke-2026-10-14.md)：真实 API/隔离 SQL、完整 Astro 预览与两项修复证据。
+
+- [独立页管理入口与验证](standalone-pages-2026-10-14.md)
+
+- [关于与友链 CMS 编辑及线上基线](managed-pages-2026-10-14.md)

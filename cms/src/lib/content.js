@@ -1,10 +1,9 @@
+import { managedPageKind, readManagedPage, MANAGED_PAGE_FIELD } from '../../../scripts/lib/managed-pages.js';
 import { isWorkingDraft } from './content-status.js';
 import { assertTextColumnLengths } from './column-limits.js';
 import { transaction, requireAuthoring, HttpError, identifier } from './db.js';
 import { sourceHash, translateIdemKey } from '../../../scripts/lib/i18n-store.js';
 import { canonical } from '../../../scripts/lib/cms-contracts.js';
-import { prepareArticleBody } from '../../../scripts/lib/content-body.js';
-import { deriveDescription } from '../../../scripts/lib/content-presentation.js';
 import { ensureRouteMap } from '../../../scripts/lib/route-allocate.js';
 
 const EDITABLE = new Set([
@@ -373,6 +372,11 @@ export async function saveContent(
         };
       });
     }
+    const managedKind = managedPageKind(routeMap[String(row.cid)], row);
+    if (nextFields.some(f => f.name === MANAGED_PAGE_FIELD)) {
+      if (!managedKind) fail('此页面不支持专用配置');
+      try { readManagedPage(nextFields, managedKind, { fallback: false }); } catch (error) { fail(error.message); }
+    } else if (before?.fields.some(f => f.name === MANAGED_PAGE_FIELD)) fail('专用页面配置不可直接移除');
     if (isMoment(nextFields) !== moment) fail('文章和闲话类型不可互相转换');
     if (moment) {
       row.type = row.status === 'draft' ? 'post_draft' : 'post';
@@ -410,8 +414,6 @@ export async function saveContent(
     if (!moment && isPublic(row) && !isPublic(before?.row) && !Number(row.created)) { row.created = Math.floor(Date.now() / 1000); input.created = row.created; }
     if (isPublic(row) && !moment) {
       if (!row.title?.trim() || !row.slug?.trim()) fail('发布需要标题和 slug');
-      if (row.type === 'post' && deriveDescription(prepareArticleBody(row).body).length < 24)
-        fail('公开文章正文不足以生成 24 字说明，请补充正文后发布');
       if (row.type === 'page' && !routeMap[String(row.cid)])
         fail('独立页发布前必须登记真实 CID 路由');
     }

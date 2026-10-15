@@ -47,6 +47,7 @@ export function mountEditorPresentation({ card, source, preview, refreshPreview,
   card.querySelector(':scope>.toolbar').prepend(controls);
   apply(preferred());
   return {
+    togglePreview() { apply(mode === 'edit' ? 'split' : 'edit'); },
     ensureEditor() {
       if (mode === 'preview') apply('edit');
     },

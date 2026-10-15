@@ -39,6 +39,7 @@ services:
     mem_limit: 768m
   publish-outbox:
     <<: *cms-image
+    image: andy-blog-cms:${CMS_OUTBOX_IMAGE_TAG:-${CMS_IMAGE_TAG}}
     profiles: [publication]
     restart: unless-stopped
     command: ['node', 'cms/bin/publish-outbox.mjs', '--watch']
@@ -49,6 +50,7 @@ services:
       CONTENT_SOURCE: cms
       CMS_PUBLICATION_ENABLED: ${CMS_PUBLICATION_ENABLED:-0}
       CMS_REBUILD_URL: ${CMS_REBUILD_URL:?set signed rebuild endpoint}
+      CMS_REBUILD_INTERNAL_ORIGIN: ${CMS_REBUILD_INTERNAL_ORIGIN:-}
       CMS_REBUILD_SECRET_FILE: /run/secrets/rebuild
     volumes: ['${CMS_REBUILD_SECRET_FILE:?set rebuild secret file}:/run/secrets/rebuild:ro']
     networks: [onepanel]

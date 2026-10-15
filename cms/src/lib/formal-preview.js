@@ -1,11 +1,8 @@
 import fs from 'node:fs/promises';
 import crypto from 'node:crypto';
 import { HttpError } from './db.js';
-import { isWorkingDraft } from './content-status.js';
 import { readContent, revisionMatches } from './content.js';
 import { readBuildSnapshot } from '../../../scripts/lib/cms-source.js';
-import { prepareArticleBody } from '../../../scripts/lib/content-body.js';
-import { deriveDescription } from '../../../scripts/lib/content-presentation.js';
 async function request(path, payload, config = {}) {
   const endpoint = config.endpoint || process.env.CMS_FORMAL_PREVIEW_ENDPOINT,
     origin = config.origin || process.env.CMS_FORMAL_PREVIEW_ORIGIN;
@@ -64,11 +61,10 @@ export async function requestFormal(db, { cid, expectedRevision }, config = {}) 
     const row = snapshot.contents.find((r) => Number(r.cid) === Number(cid));
     if (!row || row.text !== content.row.text || row.title !== content.row.title)
       throw new HttpError(409, '内容在预览采集时变化，请重试');
-    if (
-      !row.title?.trim() ||
-      ((row.type === 'post' || isWorkingDraft(row)) && deriveDescription(prepareArticleBody(row).body).length < 24)
-    )
-      throw new HttpError(422, '正式预览需要标题及能够生成 24 字说明的正文');
+    const capturedConfig = snapshot.fields.find(f => Number(f.cid) === Number(cid) && f.name === 'page_config')?.str_value;
+    const currentConfig = content.fields.find(f => f.name === 'page_config')?.str_value;
+    if (capturedConfig !== currentConfig) throw new HttpError(409, '页面配置在预览采集时变化，请重试');
+    if (!row.title?.trim()) throw new HttpError(422, '正式预览需要标题');
   } finally {
     conn.release();
   }

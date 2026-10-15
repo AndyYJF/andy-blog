@@ -2,3 +2,17 @@
 .moment-update-list { padding: 0; list-style: none; }
 .moment-update-list li { display: flex; flex-wrap: wrap; align-items: center; gap: .65rem; padding: .6rem 0; }
 .moment-update-list small { color: var(--muted); }
+
+.managed-layout { display:grid; grid-template-columns:minmax(0,1.2fr) minmax(0,1fr); gap:24px; align-items:start; }
+.managed-fields { display:grid; gap:14px; min-width:0; }
+.managed-fields details > div { margin-top:14px; }
+.managed-fields label { display:grid; gap:6px; min-width:0; }
+.managed-fields input,.managed-fields textarea { width:100%; min-width:0; }
+.managed-row { display:grid; gap:10px; margin-bottom:14px; min-width:0; }
+.managed-preview { position:sticky; top:16px; padding:20px; border:1px solid var(--line); background:#fff; min-width:0; overflow-wrap:anywhere; }
+.managed-preview h1,.managed-preview h2 { margin:1em 0 .5em; }
+.managed-friend { display:flex; align-items:center; gap:12px; padding:14px 0; }
+.managed-friend img { flex:none; object-fit:cover; border-radius:6px; }
+.managed-friend h2,.managed-friend p { margin:4px 0; }
+.managed-editor .toolbar { flex-wrap:wrap; }
+@media(max-width:800px) { .managed-layout { grid-template-columns:minmax(0,1fr); } .managed-preview { position:static; } }

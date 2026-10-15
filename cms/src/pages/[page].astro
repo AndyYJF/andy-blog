@@ -1,6 +1,6 @@
 ---
 import Shell from '../layouts/Shell.astro';
 const page=Astro.params.page;
-if(!['login','bootstrap','recover','settings','moments'].includes(page||'')) return new Response('Not found',{status:404});
+if(!['login','bootstrap','recover','settings','moments','pages'].includes(page||'')) return new Response('Not found',{status:404});
 ---
 <Shell page={page}/>
