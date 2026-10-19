@@ -40,7 +40,7 @@ Design / verification docs: `docs/i18n-plan-v2-2026-09-26.md` (P0–P5), `docs/i
 
 CMS is the production authoring system since 2026-10-13; the stopped Typecho installation is retained for recovery. The CMS has separate post, moment and standalone-page editors, a port of the Joe toolbar, browser live preview, draft autosave and 12-hour admin sessions. About/Friends use dedicated forms backed by CMS fields, with shared zh/en page data initialized from the live site.
 
-Implementation is archived locally in commit `95f7245` (not pushed). See [current status](./docs/cms/status.md) for the dated deployment versions and remaining P5 observation/recovery checks, [CMS documentation](./docs/cms/README.md) for usage and operations, and the [v2 design](./docs/cms/design-v2-2026-10-10.md) for the original design baseline. Build snapshots and full private migration packages remain distinct.
+Implementation commit `30ecaf2` is committed locally and deployed (not pushed), including private modification drafts, HTML/history editing, media reuse, and scheduled publication. See [current status](./docs/cms/status.md) for the dated deployment versions and remaining P5 observation/recovery checks, [CMS documentation](./docs/cms/README.md) for usage and operations, and the [v2 design](./docs/cms/design-v2-2026-10-10.md) for the original design baseline. Build snapshots and full private migration packages remain distinct.
 
 ### Architecture
 
@@ -157,7 +157,7 @@ Remaining Medium / Low findings and remediations follow the audit reports.
 
 2026-10-13 起生产写作与审批已切到自研 CMS，旧 Typecho 停止保留。文章、闲话、独立页分别管理；Joe 工具栏与插入弹窗、浏览器实时预览、草稿自动保存、已发布手动保存、12 小时登录及关于/友链专用编辑已上线。公开文章不要求访问密码，正文与摘要不设最低字数。
 
-实现已本地提交 `95f7245`，未推送。最近核验的镜像、release、CDN及尚未完成的观察/恢复事项集中见[当前状态](./docs/cms/status.md)，使用方式见[CMS 文档](./docs/cms/README.md)。[方案 v2](./docs/cms/design-v2-2026-10-10.md)与[执行计划](./docs/cms/agent-plan-v2-2026-10-10.md)保留为设计基线，不能把 P4 切换完成等同于 P5 观察结束。
+实现提交 `30ecaf2` 已本地提交并上线，未推送；包括私有修改草稿、HTML/历史草稿编辑、媒体复用和到期自动发布。最近核验的镜像、release、CDN及尚未完成的观察/恢复事项集中见[当前状态](./docs/cms/status.md)，使用方式见[CMS 文档](./docs/cms/README.md)。[方案 v2](./docs/cms/design-v2-2026-10-10.md)与[执行计划](./docs/cms/agent-plan-v2-2026-10-10.md)保留为设计基线，不能把 P4 切换完成等同于 P5 观察结束。
 
 ### 架构
 

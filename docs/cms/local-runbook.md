@@ -1,8 +1,8 @@
 # CMS 本地运行与接口
 
-更新 2026-10-19，对齐 `95f7245` 加本地未提交兼容增量；新增部分尚未部署。最近核验的生产版本及边界见[当前状态](status.md)。当前生产明确使用 CMS 来源；旧 Typecho 停止并保留回迁数据。CMS 在独立 `cms/` 中运行；迁移、写作和发布配置都需要明确选择目标，默认不会向生产发送构建请求。
+更新 2026-10-19，对齐实现提交 `30ecaf2`，本次兼容增量已部署，生产证据见[上线记录](deployment-2026-10-19.md)。最近核验的生产版本及边界见[当前状态](status.md)。当前生产明确使用 CMS 来源；旧 Typecho 停止并保留回迁数据。CMS 在独立 `cms/` 中运行；迁移、写作和发布配置都需要明确选择目标，默认不会向生产发送构建请求。
 
-## 本地兼容增量（2026-10-19，尚未上线）
+## 兼容增量（2026-10-19已上线）
 
 新增修改草稿、筛选分页、批量状态/删除、标签合并、媒体复用、闲话图序及译文任务视图，完整对照和验证见[Typecho 流程补齐](typecho-parity-2026-10-19.md)。最近生产记录仍按原核验日期阅读。
 
@@ -76,7 +76,7 @@ Lsky adapter 的当前协议是 Bearer + multipart file，响应 status=true/dat
 
 普通公开变更写 `cms_publish_outbox`，译文审批写原 `cms_i18n_publish_outbox`。`cms/bin/publish-outbox.mjs [--watch]` 要求 `CONTENT_SOURCE=cms`、`CMS_PUBLICATION_ENABLED=1` 和私有 `CMS_REBUILD_URL/SECRET_FILE`；默认禁用。状态 pending/sending/accepted/failed，稳定变更ID、租约、退避、10次上限；每次网络重试生成新的 ts/nonce/HMAC。202 不标上线；精确中文修订上线确认不属于本 MVP，继续链接状态 UI。
 
-## 到期自动重建（本地待上线）
+## 到期自动重建（2026-10-19已上线）
 
 未来日期 publish 且无密码的 post/page 会登记 cms_publication_schedule；已进入公开状态的旧稿改到未来日期时，普通保存先重建撤下正文，再等到期重建。改期覆盖原期限，密码保护/撤回/删除取消计划。私有副本的保存与丢弃不改变原稿计划，明确发布后才应用新日期。私有计划表和修改副本都要纳入完整备份。
 
@@ -98,7 +98,7 @@ Lsky adapter 的当前协议是 Bearer + multipart file，响应 status=true/dat
 
 GET：auth/session、auth/credentials、auth/security-events、content/list/get/revisions、metas/list、translation/get、publish/status、preview/formal/status。
 
-POST：auth/{bootstrap,login,reauth,add,rebind}/{options,verify}、auth/recover/logout/totp/{options,verify}/recovery-codes/credential/delete；content/save/delete/restore、metas/save/delete、translation/save/approve/state/retry、preview、preview/formal/request、media/upload、publish/retry。`content/list?kind=post|page|all` 在 LIMIT 200 之前按类型筛选，省略 kind 保留兼容混合列表；文章和独立页入口分别请求 post/page。可通过已知 CID 的 get 读取历史记录。草稿已支持自动保存；闲话已有独立手机适配面板；未来日期公开稿已支持由现有消费者到期入队重建（本地待上线）。GET `moment/list` 支持搜索和游标分页、`moment/get` 读取单条；POST `moment/save`、`moment/delete` 使用相同认证、CSRF、CAS 与修订机制。闲话沿用 `content_kind=moment`、`moment_images` / `moment_topics` JSON、Markdown 标记、最多九张图片和正文首行标题；支持图片链接、现有图床上传、评论开关、草稿自动保存、公开手动保存、撤回和删除入队。新稿 clientToken 防重复创建，未知字段保留。
+POST：auth/{bootstrap,login,reauth,add,rebind}/{options,verify}、auth/recover/logout/totp/{options,verify}/recovery-codes/credential/delete；content/save/delete/restore、metas/save/delete、translation/save/approve/state/retry、preview、preview/formal/request、media/upload、publish/retry。`content/list?kind=post|page|all` 在 LIMIT 200 之前按类型筛选，省略 kind 保留兼容混合列表；文章和独立页入口分别请求 post/page。可通过已知 CID 的 get 读取历史记录。草稿已支持自动保存；闲话已有独立手机适配面板；未来日期公开稿已支持由现有消费者到期入队重建（已上线）。GET `moment/list` 支持搜索和游标分页、`moment/get` 读取单条；POST `moment/save`、`moment/delete` 使用相同认证、CSRF、CAS 与修订机制。闲话沿用 `content_kind=moment`、`moment_images` / `moment_topics` JSON、Markdown 标记、最多九张图片和正文首行标题；支持图片链接、现有图床上传、评论开关、草稿自动保存、公开手动保存、撤回和删除入队。新稿 clientToken 防重复创建，未知字段保留。
 
 仓库提供完整脚本：normalize-legacy-snapshot、validate-snapshot、validate-migration-package、compare-snapshots、compare-migration-state、compare-dist、export-content-snapshot、export-typecho-migration、import-typecho-to-cms、export-cms-migration、restore-cms-to-typecho、shadow-cms-build、quiesce-cms-builds、resume-cms-builds。
 
@@ -120,3 +120,7 @@ SQL 验证仅在与真实试用数据物理隔离、可丢弃的 MySQL 实例运
 ### 公开文章删除与撤回
 
 删除/撤回后的canonical静态正文移除，列表、RSS、sitemap与搜索跟随公开快照更新。旧archives/query链接保留原跳转目标和配置状态，终点返回404；route-map墓碑不是公开正文。旧canonical继续列入精确CDN刷新，404不预热。不要通过移除旧映射或放宽compare-nginx-policy来处理下线，accepted也不代表公网已完成下线。
+
+## 正式预览资源（2026-10-19）
+
+真实全量快照构建曾触及旧1800M上限。现有构建机的 cms-preview.service 通过持久化 drop-in 使用 MemoryMax=2560M、NODE_OPTIONS=--max-old-space-size=1024，真实签名预览复验成功。原单元和资源配置回滚依据保留在本次私有备份中；运行源与资源配置是两个独立变更。

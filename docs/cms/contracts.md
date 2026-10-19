@@ -8,7 +8,7 @@
 
 序列按精确十进制保存。导入 next ID 下界是源 next、目标旧 next、最终主键 max+1、保留身份 max+1 的最大值；包不得把 max(行)+1 当源计数。CID/MID 的保留身份包含 route/meta 全部键，其他身份域由库存映射定义。镜像/回迁不能下调。比较默认无忽略；显式 lease reset 仅允许 leased→queued 和清 owner/until，序列提升另报告，业务字段不忽略。
 
-## 修改草稿兼容增量（本地待上线）
+## 修改草稿兼容增量（2026-10-19已上线）
 
 2026-10-19增加私有 working_drafts 表：原稿 CID、base_revision、副本 revision（使用既有变更日志的持久化序列，丢弃重建不复用）、完整 row/fields/metaIds JSON 和 modified。普通构建快照不包含该表；完整 CMS 私有迁移包包含它并保留其 CID。保存副本不改公开状态，明确发布使用双版本校验及正常内容发布事务。根 page_draft 与可选 parent 列进入两种来源的快照适配，公开输出仍仅收录符合条件的 post/page。版本号保持 snapshot v2 / private manifest v1。具体流程与恢复证据见[补齐报告](typecho-parity-2026-10-19.md)。
 
