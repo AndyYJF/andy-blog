@@ -39,7 +39,9 @@ export async function translationState(conn, cid, locale = 'en') {
     'SELECT * FROM cms_i18n_translation_job WHERE cid=? AND locale=? ORDER BY job_id DESC LIMIT 20',
     [cid, locale],
   );
-  return { source: source || null, head: head || null, versions, jobs };
+  const [outbox] = await conn.query('SELECT event_id,version_id,status,attempts,release_id,updated_at FROM cms_i18n_publish_outbox WHERE cid=? AND locale=? ORDER BY event_id DESC LIMIT 20', [cid,locale]);
+  const [[ledger]] = await conn.query('SELECT * FROM cms_i18n_publication_ledger WHERE cid=? AND locale=?', [cid,locale]);
+  return { source: source || null, head: head || null, versions, jobs, outbox, ledger: ledger || null };
 }
 export async function saveTranslation(
   db,

@@ -82,7 +82,7 @@ export function validateSnapshot(snapshot) {
     indexRows(snapshot[name], primaryKeys[name], name);
     snapshot[name].forEach(safeRow);
   }
-  if (snapshot.contents.some((row) => !['post', 'page', 'post_draft'].includes(row.type)))
+  if (snapshot.contents.some((row) => !['post', 'page', 'post_draft', 'page_draft'].includes(row.type)))
     throw new Error('unsupported content type in build snapshot');
   if (snapshot.i18n) {
     for (const name of Object.keys(i18nNames)) {
@@ -97,7 +97,7 @@ export function normalizeLegacySnapshot(input) {
   if (input.schemaVersion !== undefined)
     throw new Error('legacy adapter only accepts unversioned snapshots');
   const excluded = (input.contents || []).filter(
-    (x) => !['post', 'page', 'post_draft'].includes(x.type),
+    (x) => !['post', 'page', 'post_draft', 'page_draft'].includes(x.type),
   );
   const snapshot = Object.fromEntries(
     ['snapshotEpoch', 'contents', 'relations', 'fields', 'metas'].map((k) => [
@@ -107,7 +107,7 @@ export function normalizeLegacySnapshot(input) {
   );
   snapshot.schemaVersion = 2;
   snapshot.contents = snapshot.contents.filter((x) =>
-    ['post', 'page', 'post_draft'].includes(x.type),
+    ['post', 'page', 'post_draft', 'page_draft'].includes(x.type),
   );
   validateSnapshot(snapshot);
   return {

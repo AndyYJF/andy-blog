@@ -78,7 +78,7 @@ export const collections = {
     loader: glob({ base: './src/content/moments', pattern: '**/*.md' }),
     schema: commonSchema.extend({
       kind: z.literal('moment'),
-      description: z.string().min(8).max(180),
+      description: z.string().max(180),
       edited: z.boolean().default(false),
       images: z.array(momentImage).default([]),
       topics: z.array(z.string()).default([]),

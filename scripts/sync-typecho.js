@@ -138,9 +138,9 @@ async function loadSnapshot(epoch) {
       }
       const [contents] = await db.query(
         `SELECT cid, type, title, slug, text, created, modified,
-                allowComment, allowFeed, \`order\`, template, password, status
+                allowComment, allowFeed, \`order\`, template, password, status, parent
          FROM typecho_contents
-         WHERE type IN ('post','page','post_draft')
+         WHERE type IN ('post','page','post_draft','page_draft')
          ORDER BY cid`,
       );
       const [relations] = await db.query(

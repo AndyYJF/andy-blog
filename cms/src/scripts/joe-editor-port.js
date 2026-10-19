@@ -11,7 +11,8 @@ import { markdownIcons } from './markdown-icons.js';
 const supported = new Set(['undo','redo','bold','italic','delete','code-inline','hr','quote','title','ordered-list','unordered-list','link','image','table','code-block','html','time','indent','character','emoji','task-no','task-yes','bilibili','netease-single','message','collapse','cloud','alert','clean','download','fullScreen','preview','draft','publish','about']);
 const methods = { undo:'handleUndo',redo:'handleRedo',hr:'handleHr',quote:'handleQuote','ordered-list':'handleOrdered','unordered-list':'handleUnordered',link:'handleLink',image:'handleImage',table:'handleTable','code-block':'handleCodeBlock',html:'handleHtml',time:'handleTime',indent:'handleIndent',bilibili:'handleBilibili',message:'handleMessage',collapse:'handleCollapse',cloud:'handleCloud',alert:'handleAlert' };
 
-export function mountJoeEditor({ parent, editor, readOnly, onAction=()=>{}, onSave=()=>{}, onPublish=()=>{}, onUpload=()=>{}, onPreview=()=>{}, onError=()=>{}, title=()=>'' }) {
+export function mountJoeEditor({ parent, editor, readOnly, sourceFormat='markdown', onAction=()=>{}, onSave=()=>{}, onPublish=()=>{}, onUpload=()=>{}, onPreview=()=>{}, onError=()=>{}, title=()=>'' }) {
+  const allowed=sourceFormat==='html' ? new Set(['undo','redo','html','time','character','emoji','clean','download','fullScreen','preview','draft','publish','about']) : new Set([...supported,'math','mermaid']);
   parent.classList.add('cm-container','joe-editor');
   const split = parent.querySelector('.split'); split.classList.add('cm-mainer');
   const toolbar = document.createElement('div'); toolbar.className='cm-tools joe-tools'; toolbar.setAttribute('role','toolbar'); toolbar.setAttribute('aria-label','Joe原版编辑器工具');
@@ -42,7 +43,7 @@ export function mountJoeEditor({ parent, editor, readOnly, onAction=()=>{}, onSa
       bridge.modal.querySelectorAll('.fitem label').forEach((label,index)=>{const input=label.nextElementSibling;if(input?.matches('input,textarea,select')){input.id='joe-field-'+index;label.htmlFor=input.id;}});
       requestAnimationFrame(()=>{if(!bridge.modal.classList.contains('active'))return;const inputs=[...bridge.modal.querySelectorAll('input:not([type=color]),textarea,select,button,[tabindex="0"]')];(inputs.find(node=>!node.closest('[hidden]')&&node.getClientRects().length)||bridge.modal).focus();});
     }
-    handleDownload(cm) { const link=document.createElement('a');const url=URL.createObjectURL(new Blob([cm.state.doc.toString()],{type:'text/markdown;charset=utf-8'}));link.href=url;link.download=(title()||'新文章')+'.md';link.click();setTimeout(()=>URL.revokeObjectURL(url),0); }
+    handleDownload(cm) { const link=document.createElement('a');const url=URL.createObjectURL(new Blob([cm.state.doc.toString()],{type:'text/markdown;charset=utf-8'}));link.href=url;link.download=(title()||'新文章')+(sourceFormat==='html'?'.html':'.md');link.click();setTimeout(()=>URL.revokeObjectURL(url),0); }
   }
   const action = new Port(); let activeType;
   const closeModal=()=>{bridge.modal?.classList.remove('active');(lastFocus?.isConnected?lastFocus:editor().contentDOM)?.focus();};
@@ -56,6 +57,7 @@ export function mountJoeEditor({ parent, editor, readOnly, onAction=()=>{}, onSa
   bridge.modal.addEventListener('click',event=>{if(event.target===bridge.modal)closeModal();});
   const closeButton=bridge.modal.querySelector('.cm-modal__wrapper-header--close');closeButton.tabIndex=0;closeButton.setAttribute('role','button');closeButton.setAttribute('aria-label','关闭工具窗口');closeButton.addEventListener('keydown',event=>{if(['Enter',' '].includes(event.key)){event.preventDefault();closeModal();}});
   const execute=(type,element)=>{
+    if(!allowed.has(type))return;
     if(readOnly&&!['about','preview','fullScreen','download'].includes(type))return;
     activeType=type;
     try {
@@ -78,7 +80,7 @@ export function mountJoeEditor({ parent, editor, readOnly, onAction=()=>{}, onSa
   };
   toolbar.addEventListener('mousedown',event=>{if(!event.target.closest('.cm-tools__dropdown'))event.preventDefault();});
   for(const tool of tools){
-    if(tool.type==='title'){
+    if(tool.type==='title'&&sourceFormat!=='html'){
       action.handleTitle(editor(),tool);
       const node=toolbar.lastElementChild;node.dataset.joeTool='title';node.setAttribute('role','button');node.tabIndex=readOnly?-1:0;node.setAttribute('aria-label',tool.title);node.setAttribute('aria-haspopup','menu');
       if(readOnly){node.inert=true;node.setAttribute('aria-disabled','true');}
@@ -86,11 +88,11 @@ export function mountJoeEditor({ parent, editor, readOnly, onAction=()=>{}, onSa
       for(const option of node.querySelectorAll('.cm-tools__dropdown-item')){option.tabIndex=readOnly?-1:0;option.setAttribute('role','menuitem');option.addEventListener('keydown',event=>{if(['Enter',' '].includes(event.key)){event.preventDefault();option.click();}});}
       continue;
     }
-    const button=document.createElement('button');button.type='button';button.className='cm-tools-item';button.innerHTML=tool.innerHTML;button.dataset.joeTool=tool.type;button.setAttribute('aria-label',tool.type==='draft'?'保存当前稿件':tool.title);button.title=(tool.type==='draft'?'保存当前稿件':tool.title)+(supported.has(tool.type)?'':'（文章前台暂不支持此格式）');
-    button.disabled=!supported.has(tool.type)||(readOnly&&!['about','preview','fullScreen','download'].includes(tool.type));
+    const button=document.createElement('button');button.type='button';button.className='cm-tools-item';button.innerHTML=tool.innerHTML;button.dataset.joeTool=tool.type;button.setAttribute('aria-label',tool.type==='draft'?'保存当前稿件':tool.title);button.title=(tool.type==='draft'?'保存当前稿件':tool.title)+(allowed.has(tool.type)?'':'（文章前台暂不支持此格式）');
+    button.disabled=!allowed.has(tool.type)||(readOnly&&!['about','preview','fullScreen','download'].includes(tool.type));
     button.addEventListener('click',()=>execute(tool.type,button));toolbar.append(button);
   }
-  for(const [type,label,icon] of [['math','插入公式','math'],['mermaid','Mermaid图表','mermaid']]){const button=document.createElement('button');button.type='button';button.className='cm-tools-item joe-extension';button.dataset.joeTool=type;button.setAttribute('aria-label',label);button.title=label;button.disabled=readOnly;button.innerHTML=`<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">${markdownIcons[icon]}</svg>`;button.addEventListener('click',()=>execute(type,button));toolbar.append(button);}
+  for(const [type,label,icon] of [['math','插入公式','math'],['mermaid','Mermaid图表','mermaid']]){const button=document.createElement('button');button.type='button';button.className='cm-tools-item joe-extension';button.dataset.joeTool=type;button.setAttribute('aria-label',label);button.title=label;button.disabled=readOnly||!allowed.has(type);button.innerHTML=`<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">${markdownIcons[icon]}</svg>`;button.addEventListener('click',()=>execute(type,button));toolbar.append(button);}
   const resize=document.createElement('div');resize.className='joe-resize';resize.setAttribute('role','separator');resize.setAttribute('aria-label','调整编辑与预览宽度');resize.setAttribute('aria-orientation','vertical');resize.tabIndex=0;split.insertBefore(resize,split.querySelector('iframe'));
   const adjust=(value)=>{const width=Math.max(25,Math.min(75,value));parent.style.setProperty('--joe-preview-width',width+'%');resize.setAttribute('aria-valuenow',String(Math.round(width)));editor().requestMeasure();};
   resize.addEventListener('pointerdown',event=>{if(event.button!==0)return;event.preventDefault();resize.setPointerCapture(event.pointerId);const move=e=>{const box=split.getBoundingClientRect();adjust((box.right-e.clientX)/box.width*100);};const stop=()=>{resize.removeEventListener('pointermove',move);resize.removeEventListener('pointerup',stop);resize.removeEventListener('pointercancel',stop);};resize.addEventListener('pointermove',move);resize.addEventListener('pointerup',stop);resize.addEventListener('pointercancel',stop);});

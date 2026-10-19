@@ -1,8 +1,9 @@
+import { openMediaLibrary } from './media-library.js';
 const topicsOf = (value) => value.split(/[,，]/).map((s) => s.trim()).filter(Boolean);
 const publicUrl = (path) => new URL(path, 'https://www.andy-y.cn').href;
 export async function mountMoments({ root, api, announce, setDirty, setSaving }) {
   let editing, images = [], token = crypto.randomUUID(), pending, cursor, query = '', dirty = false, uploading = false, autosave, epoch = 0;
-  root.innerHTML = `<section class="moment-workspace"><header class="moment-heading"><div><h1>闲话</h1><p>随手写几句，最多九张图片。</p></div><button id="moment-new">新建闲话</button></header><section class="moment-composer"><textarea id="moment-text" rows="6" placeholder="现在想说什么？"></textarea><div id="moment-images" class="moment-images"></div><div class="moment-image-input"><label>图片链接<input id="moment-image-url" type="url" placeholder="https://…"/></label><button id="moment-add-image">添加图片</button><label class="upload-label">上传图片<input id="moment-upload" type="file" accept="image/jpeg,image/png,image/webp,image/gif" multiple/></label></div><details id="moment-options"><summary>话题和评论设置</summary><label>话题<input id="moment-topics" placeholder="逗号分隔，单个话题最多32字"/></label><label><input id="moment-comment" type="checkbox" checked/>允许评论</label><p id="moment-date" class="status"></p></details><div class="toolbar"><button id="moment-draft">保存草稿</button><button id="moment-publish" class="primary">发布闲话</button><span id="moment-status" class="status" role="status"></span></div><small>草稿停止输入3秒后自动保存；公开闲话手动保存。保存成功后需等待网站重建。</small><details id="moment-updates"><summary>网站更新记录</summary><p class="status">最近十次全站更新。请求发送后仍需等待构建完成。</p><div class="toolbar"><button id="moment-updates-refresh">刷新状态</button><a id="moment-build-status" target="_blank" rel="noopener noreferrer" hidden>查看构建进度</a></div><ol id="moment-update-list" class="moment-update-list"></ol></details></section><section class="moment-history"><div class="moment-search"><label>查找闲话<input id="moment-search" placeholder="内容或编号"/></label><button id="moment-search-button">查找</button></div><ol id="moment-list"></ol><button id="moment-more" hidden>加载更多</button></section></section>`;
+  root.innerHTML = `<section class="moment-workspace"><header class="moment-heading"><div><h1>闲话</h1><p>随手写几句，最多九张图片。</p></div><button id="moment-new">新建闲话</button></header><section class="moment-composer"><textarea id="moment-text" rows="6" placeholder="现在想说什么？"></textarea><div id="moment-images" class="moment-images"></div><div class="moment-image-input"><label>图片链接<input id="moment-image-url" type="url" placeholder="https://…"/></label><button id="moment-add-image">添加图片</button><button id="moment-library">已有图片</button><label class="upload-label">上传图片<input id="moment-upload" type="file" accept="image/jpeg,image/png,image/webp" multiple/></label></div><details id="moment-options"><summary>话题和评论设置</summary><label>话题<input id="moment-topics" placeholder="逗号分隔，单个话题最多32字"/></label><label><input id="moment-comment" type="checkbox" checked/>允许评论</label><p id="moment-date" class="status"></p></details><div class="toolbar"><button id="moment-draft">保存草稿</button><button id="moment-publish" class="primary">发布闲话</button><span id="moment-status" class="status" role="status"></span></div><small>草稿停止输入3秒后自动保存；公开闲话手动保存。保存成功后需等待网站重建。</small><details id="moment-updates"><summary>网站更新记录</summary><p class="status">最近十次全站更新。请求发送后仍需等待构建完成。</p><div class="toolbar"><button id="moment-updates-refresh">刷新状态</button><a id="moment-build-status" target="_blank" rel="noopener noreferrer" hidden>查看构建进度</a></div><ol id="moment-update-list" class="moment-update-list"></ol></details></section><section class="moment-history"><div class="moment-search"><label>查找闲话<input id="moment-search" placeholder="内容或编号"/></label><button id="moment-search-button">查找</button></div><ol id="moment-list"></ol><button id="moment-more" hidden>加载更多</button></section></section>`;
   const find = (id) => root.querySelector('#' + id), message = (text) => { find('moment-status').textContent = text; };
 
   let updateTimer;
@@ -27,7 +28,7 @@ export async function mountMoments({ root, api, announce, setDirty, setSaving })
     if (find('moment-updates').open && state.events.some((event) => ['pending','sending'].includes(event.status))) updateTimer = setTimeout(() => refreshUpdates().catch((error) => announce(error.message)), 4000);
   }
   function busy(value) {
-    for (const id of ['moment-draft','moment-publish','moment-new','moment-upload']) find(id).disabled = value;
+    for (const id of ['moment-draft','moment-publish','moment-new','moment-upload','moment-library','moment-add-image']) find(id).disabled = value;
   }
   function change() {
     epoch++; dirty = true; setDirty(true); clearTimeout(autosave); message('未保存');
@@ -41,7 +42,12 @@ export async function mountMoments({ root, api, announce, setDirty, setSaving })
       caption.value = image.alt || ''; caption.placeholder = '图片说明'; caption.maxLength = 120; caption.setAttribute('aria-label', '图片说明');
       caption.addEventListener('input', () => { image.alt = caption.value; change(); });
       remove.textContent = '移除'; remove.addEventListener('click', () => { images.splice(index, 1); renderImages(); change(); });
-      card.append(img, caption, remove); holder.append(card);
+      const actions = document.createElement('div');actions.className='moment-image-actions';
+      for (const [delta,label] of [[-1,'前移'],[1,'后移']]) {
+        const move=document.createElement('button');move.type='button';move.textContent=label;move.setAttribute('aria-label',label+'图片');move.disabled=index+delta<0||index+delta>=images.length;
+        move.addEventListener('click',()=>{const next=index+delta;if(next<0||next>=images.length)return;[images[index],images[next]]=[images[next],images[index]];renderImages();change();});actions.append(move);
+      }
+      actions.append(remove);card.append(img, caption, actions); holder.append(card);
     });
   }
   function addUrl() {
@@ -114,12 +120,20 @@ export async function mountMoments({ root, api, announce, setDirty, setSaving })
   action('moment-search-button','click', async () => { query = find('moment-search').value.trim(); await loadList(true); });
   action('moment-search','keydown', async (event) => { if (event.key === 'Enter') { event.preventDefault(); query = find('moment-search').value.trim(); await loadList(true); } });
   action('moment-more','click', () => loadList());
+  action('moment-library','click', () => {
+    const originalToken=token;
+    openMediaLibrary({api,announce,imagesOnly:true,choose:item=>{
+      if(!root.isConnected||originalToken!==token)throw new Error('闲话已切换，请重新选择');
+      if(images.length>=9)throw new Error('最多九张图片');
+      images.push({src:item.url,alt:'',...(item.width?{width:item.width}:{}),...(item.height?{height:item.height}:{})});renderImages();change();
+    }});
+  });
   action('moment-upload','change', async (event) => {
     const files = [...event.target.files]; if (files.length + images.length > 9) throw new Error('最多九张图片');
     const originalCount = images.length; uploading = true; busy(true); clearTimeout(autosave);
     try {
       for (const file of files) {
-        if (file.size > 10 * 1024 * 1024) throw new Error('单张图片最大10MB');
+        if (file.size > 8 * 1024 * 1024) throw new Error('单张图片最大8MB');
         message('正在上传图片…'); const bytes = new Uint8Array(await file.arrayBuffer()); let binary = '';
         for (let i = 0; i < bytes.length; i += 8192) binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
         const image = await api('media/upload', { base64: btoa(binary) });

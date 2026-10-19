@@ -10,7 +10,7 @@ import { readI18nTables } from './lib/i18n-snapshot.js';
 function jsonSafeRow(row) {
   const out = {};
   for (const [key, value] of Object.entries(row)) {
-    if (typeof value === 'bigint' || typeof value === 'string' && ['int_value','version_id','draft_version_id','approved_version_id','last_live_version_id'].includes(key) && /^-?\d+$/.test(value)) {
+    if (typeof value === 'bigint' || typeof value === 'string' && ['parent','int_value','version_id','draft_version_id','approved_version_id','last_live_version_id'].includes(key) && /^-?\d+$/.test(value)) {
       const n = BigInt(value);
       if (n > BigInt(Number.MAX_SAFE_INTEGER) || n < BigInt(Number.MIN_SAFE_INTEGER)) throw new Error(`snapshot integer overflow: ${key}`);
       out[key] = Number(n);
@@ -66,9 +66,9 @@ try {
   }
   const [contents] = await db.query(
     `SELECT cid, type, title, slug, text, created, modified,
-            allowComment, allowFeed, \`order\`, template, password, status
+            allowComment, allowFeed, \`order\`, template, password, status, parent
      FROM ${prefix}contents
-     WHERE type IN ('post','page','post_draft')
+     WHERE type IN ('post','page','post_draft','page_draft')
      ORDER BY cid`,
   );
   const [relations] = await db.query(

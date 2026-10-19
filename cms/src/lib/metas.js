@@ -20,7 +20,7 @@ export async function saveMeta(db, { mid, expectedRevision, patch }) {
     if (!['name', 'slug', 'type', 'description', 'order', 'parent'].includes(k))
       throw new HttpError(400, `不可编辑 ${k}`);
     if (['order', 'parent'].includes(k)) {
-      if (!Number.isInteger(v) || v < 0 || v > 4294967295) throw new HttpError(400, '无效数字');
+      if (!Number.isInteger(v) || v < 0 || v > (k === 'order' ? 2147483647 : 4294967295)) throw new HttpError(400, '无效数字');
     } else if (
       v !== null &&
       (typeof v !== 'string' || v.includes('\0') || v.length > (k === 'description' ? 10000 : 200))
@@ -145,5 +145,34 @@ export async function deleteMeta(db, mid, expectedRevision) {
       revision,
       changeId: await recordChange(conn, 'meta', mid, 'delete', { before }, !!Number(used.n)),
     };
+  });
+}
+
+export async function mergeTags(db, { sources, target }) {
+  if (!Array.isArray(sources) || !sources.length || sources.length > 100 || !target)
+    throw new HttpError(400, '请选择来源标签和目标标签');
+  const targetId = numericId(target.mid), ids = sources.map(row => numericId(row.mid));
+  if (new Set(ids).size !== ids.length || ids.includes(targetId)) throw new HttpError(400, '来源标签重复或包含目标');
+  return transaction(db, async conn => {
+    await requireAuthoring(conn, { exclusive: true });
+    const tags = [];
+    for (const item of [...sources, target].sort((a, b) => Number(a.mid) - Number(b.mid))) {
+      const [[row]] = await conn.query('SELECT m.*,COALESCE(s.revision,1) revision FROM cms_metas m LEFT JOIN cms_meta_state s ON s.mid=m.mid WHERE m.mid=? FOR UPDATE', [numericId(item.mid)]);
+      if (!row || row.type !== 'tag') throw new HttpError(422, '合并仅支持现有标签');
+      revisionMatches(row.revision, item.expectedRevision);tags.push(row);
+    }
+    const marks = ids.map(() => '?').join(','),
+      [related] = await conn.query(`SELECT DISTINCT cid FROM cms_relationships WHERE mid IN (${marks}) ORDER BY cid`, ids),
+      contents = [];
+    for (const row of related) contents.push(await readContent(conn, row.cid, { lock: true }));
+    await conn.query(`INSERT IGNORE INTO cms_relationships(cid,mid) SELECT cid,? FROM cms_relationships WHERE mid IN (${marks})`, [targetId,...ids]);
+    await conn.query(`DELETE FROM cms_relationships WHERE mid IN (${marks})`, ids);
+    await conn.query(`DELETE FROM cms_metas WHERE mid IN (${marks})`, ids);
+    for (const tag of tags) await conn.query('INSERT INTO cms_meta_state(mid,revision,deleted) VALUES(?,?,?) ON DUPLICATE KEY UPDATE revision=VALUES(revision),deleted=VALUES(deleted)',
+      [tag.mid,String(BigInt(tag.revision)+1n),tag.mid===targetId?0:1]);
+    await conn.query("UPDATE cms_metas m SET count=(SELECT COUNT(*) FROM cms_relationships r JOIN cms_contents c ON c.cid=r.cid WHERE r.mid=m.mid AND c.status='publish' AND c.type IN ('post','page') AND COALESCE(c.password,'')='') WHERE m.mid=?", [targetId]);
+    for (const content of contents) await recordRelationshipChange(conn,content,'tag-merge');
+    const changeId = await recordChange(conn,'meta',targetId,'merge',{sources:tags.filter(row=>row.mid!==targetId),target:targetId,affected:related.map(row=>row.cid)},false);
+    return { targetMid:targetId,removedMids:ids,affectedCount:related.length,changeId };
   });
 }

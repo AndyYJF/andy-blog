@@ -35,6 +35,7 @@ export async function connectSource(kind, env = process.env) {
 }
 const numberColumns = new Set([
   'cid',
+  'parent',
   'mid',
   'created',
   'modified',
@@ -94,7 +95,7 @@ export async function readBuildSnapshot(
     const [[clock]] = await conn.query('SELECT UNIX_TIMESTAMP() AS epoch');
     if (epoch > Number(clock.epoch)) throw new Error('future SNAPSHOT_EPOCH');
     const [contents] = await conn.query(
-      `SELECT cid,type,title,slug,text,created,modified,allowComment,allowFeed,\`order\`,template,password,status FROM ${prefix}contents WHERE type IN ('post','page','post_draft') ORDER BY cid`,
+      `SELECT cid,type,title,slug,text,created,modified,allowComment,allowFeed,\`order\`,template,password,status,parent FROM ${prefix}contents WHERE type IN ('post','page','post_draft','page_draft') ORDER BY cid`,
     );
     const [relations] = await conn.query(
       `SELECT r.cid,m.mid,m.name,m.slug,m.type,m.\`order\` FROM ${prefix}relationships r JOIN ${prefix}metas m ON m.mid=r.mid ORDER BY r.cid,m.type,m.\`order\`,m.mid`,
@@ -275,6 +276,8 @@ export async function exportMigration(
     'i18n_publication_ledger',
     'content_state',
     'content_revisions',
+    'working_drafts',
+    'publication_schedule',
   ])
     for (const r of tables[name] || []) cid.add(String(r.cid));
   const mid = new Set(Object.keys(metaMap));

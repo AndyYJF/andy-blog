@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import crypto from 'node:crypto';
 import { HttpError } from './db.js';
+import { getWorkingDraft } from './working-drafts.js';
 import { readContent, revisionMatches } from './content.js';
 import { readBuildSnapshot } from '../../../scripts/lib/cms-source.js';
 async function request(path, payload, config = {}) {
@@ -51,7 +52,7 @@ async function request(path, payload, config = {}) {
     throw new HttpError(502, '正式预览来源不匹配');
   return result;
 }
-export async function requestFormal(db, { cid, expectedRevision }, config = {}) {
+export async function requestFormal(db, { cid, expectedRevision, draftRevision }, config = {}) {
   const conn = await db.getConnection();
   let snapshot;
   try {
@@ -64,6 +65,16 @@ export async function requestFormal(db, { cid, expectedRevision }, config = {}) 
     const capturedConfig = snapshot.fields.find(f => Number(f.cid) === Number(cid) && f.name === 'page_config')?.str_value;
     const currentConfig = content.fields.find(f => f.name === 'page_config')?.str_value;
     if (capturedConfig !== currentConfig) throw new HttpError(409, '页面配置在预览采集时变化，请重试');
+    if (draftRevision !== undefined) {
+      const draft = await getWorkingDraft(conn, cid);
+      if (!draft || draft.workingDraft.stale) throw new HttpError(409, '修改草稿基于旧版本，请重新加载');
+      revisionMatches(draft.revision, expectedRevision);
+      revisionMatches(draft.workingDraft.revision, draftRevision);
+      Object.assign(row, Object.fromEntries(Object.keys(row).map(key => [key, draft.row[key]])));
+      snapshot.fields = snapshot.fields.filter(f => Number(f.cid) !== Number(cid)).concat(draft.fields.map(f => Object.fromEntries(['cid','name','type','str_value','int_value','float_value'].map(key => [key, key === 'cid' ? Number(cid) : f[key]]))));
+      const [metas] = await conn.query('SELECT mid,name,slug,type,`order` FROM cms_metas ORDER BY mid');
+      snapshot.relations = snapshot.relations.filter(r => Number(r.cid) !== Number(cid)).concat(metas.filter(m => draft.metaIds.includes(Number(m.mid))).map(m => ({cid: Number(cid), ...m})));
+    }
     if (!row.title?.trim()) throw new HttpError(422, '正式预览需要标题');
   } finally {
     conn.release();

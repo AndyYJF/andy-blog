@@ -134,6 +134,8 @@ export const cmsPrivateTables = [
   'content_state',
   'meta_state',
   'content_revisions',
+  'working_drafts',
+  'publication_schedule',
   'change_log',
   'import_runs',
   'publish_outbox',

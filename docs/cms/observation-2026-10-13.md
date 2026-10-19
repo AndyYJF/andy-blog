@@ -1,5 +1,7 @@
 # CMS 上线观察与隔离回迁演练
 
+> 文档定位（2026-10-15）：本页的 855 次请求、421 个 CDN Complete 对象及隔离恢复证据仅属于 2026-10-13 对应 release，不覆盖后续发布。P5 观察边界仍有效，后续活动及版本见当前状态。 [当前状态与版本](status.md)。
+
 ## 2026-10-13 状态显示修复已部署
 
 实现本地提交 `8995f57fc010fd470fa91ae20f449360cb925988`，未推送。CMS运行镜像 `andy-blog-cms:cms-fde5350ff066`，image ID `sha256:026fadacb4e07d9d44e313d5019514e224aff6404b947cb958622266aef67fcb`；构建归档tree `fde5350ff06620a2d4a4d8edc60a2d831e8b2cc3`，SHA256 `aa65b3e9105b3ec502d7915b5e383757b7a445e8cc9619ccf6fbcafeeee9a042`。归档来自该commit，沿用既有私有路径排除，归档tree与完整commit tree分别记录。
@@ -13,7 +15,7 @@ MySQL返回的无密码标志 `"0"` 曾被界面按真值误判为私密；修�
 候选在切换前因解包目录权限0700导致node用户读不到源码而被拦下，正式旧容器未变更。最终复用已验证off-box基础镜像（ID `sha256:08135f7edc63e1cdbe10881d98db9f0c468ea7cc24c4b009ed29f6591584a9c6`），只追加源目录0755权限层；没有在VPS编译前端。运行镜像所有CMS源码与commit归档逐文件hash一致；node身份读取/回归通过。基础镜像、权限层Dockerfile/脚本及旧正式镜像私有保留，最终镜像ID以上文为准。后续解包须保留归档目录权限或显式设置0755，不能在umask077下依赖Python data filter恢复目录mode。
 
 
-记录日：2026-10-13。当前CMS为正式写入端，原Typecho停止且restart=no。访客release `20261013T114104Z-4df7482c`，previous `20261013T074102Z-c53bf3d9`。运行CMS镜像 `andy-blog-cms:cms-fde5350ff066`，来源commit `8995f57` 的过滤归档tree `fde5350ff06620a2d4a4d8edc60a2d831e8b2cc3`；宿主控制源仍为历史tree `1564af9d686b600ee0fd115d774506bcebbb4afe`。状态显示修复部署证据见下一节；本地提交包含的I18n补丁未安装到原Typecho。
+记录日：2026-10-13。当时 CMS 为正式写入端，原Typecho停止且restart=no。访客release `20261013T114104Z-4df7482c`，previous `20261013T074102Z-c53bf3d9`。运行CMS镜像 `andy-blog-cms:cms-fde5350ff066`，来源commit `8995f57` 的过滤归档tree `fde5350ff06620a2d4a4d8edc60a2d831e8b2cc3`；宿主控制源仍为历史tree `1564af9d686b600ee0fd115d774506bcebbb4afe`。状态显示修复部署证据见下一节；本地提交包含的I18n补丁未安装到原Typecho。
 
 ## 已部署的遗留映射修复
 

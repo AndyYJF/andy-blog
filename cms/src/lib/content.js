@@ -26,6 +26,7 @@ const fail = (message) => {
   throw new HttpError(400, message);
 };
 function restoredValue(value) {
+  if (Buffer.isBuffer(value)) return value;
   if (value && typeof value === 'object') {
     if (
       value.type === 'Buffer' &&
@@ -62,7 +63,7 @@ function checkedPatch(input, { restoring = false } = {}) {
     if (['created', 'modified', 'order'].includes(key)) {
       if (
         !(restoring && value === null) &&
-        (!Number.isInteger(value) || value < 0 || value > UINT32)
+        (!Number.isInteger(value) || value < 0 || value > (key === 'order' ? 2147483647 : UINT32))
       )
         fail(`无效 ${key}`);
     } else if (['allowComment', 'allowPing', 'allowFeed'].includes(key)) {
@@ -170,8 +171,7 @@ export async function readContent(conn, cid, { lock = false } = {}) {
     revision: String(state?.revision || 1),
     readOnly:
       isMoment(fields) ||
-      (!['post', 'page'].includes(row.type) && !isWorkingDraft(row)) ||
-      !/^<!--markdown-->/i.test(String(row.text ?? '')),
+      (!['post', 'page'].includes(row.type) && !isWorkingDraft(row)),
   };
 }
 export async function recordChange(conn, entity, id, operation, payload, publish) {
@@ -274,7 +274,7 @@ export async function recordRelationshipChange(conn, before, operation) {
 export async function saveContent(
   db,
   { cid, expectedRevision, type = 'post', patch = {}, fields, metaIds },
-  { routeMap = {}, restoreRow, restoreFields, moment = false, momentClientToken } = {},
+  { routeMap = {}, restoreRow, restoreFields, fieldBaseline, allowFormatChange = false, moment = false, momentClientToken } = {},
 ) {
   return transaction(db, async (conn) => {
     await requireAuthoring(conn, { exclusive: true });
@@ -303,16 +303,16 @@ export async function saveContent(
     } else {
       before = await readContent(conn, cid, { lock: true });
       revisionMatches(before.revision, expectedRevision);
-      if (!moment && before.row.type === 'post_draft' && !isWorkingDraft(before.row)) throw new HttpError(422, '历史关联子草稿保留只读');
+      if (!moment && ['post_draft','page_draft'].includes(before.row.type) && !isWorkingDraft(before.row)) throw new HttpError(422, '历史关联子草稿保留只读');
       if (moment && (!isMoment(before.fields) || Number(before.row.parent || 0) !== 0)) fail('仅可编辑独立闲话');
       if (!moment && before.readOnly && input.text !== undefined && input.text !== before.row.text)
-        throw new HttpError(422, '旧 HTML、Moments 或历史子草稿正文只读');
+        throw new HttpError(422, 'Moments 或历史子草稿正文请通过对应流程编辑');
     }
     if (before)
       for (const key of ['allowComment', 'allowPing', 'allowFeed'])
         if (input[key] !== undefined && String(input[key]) === String(before.row[key]))
           input[key] = before.row[key];
-    if (restoreRow && isWorkingDraft(restoreRow) && before?.row.type === 'post' && !isMoment(before.fields)) restoreRow = { ...restoreRow, type: 'post', status: 'draft' };
+    if (restoreRow && isWorkingDraft(restoreRow) && ['post','page'].includes(before?.row.type) && !isMoment(before.fields)) restoreRow = { ...restoreRow, type: before.row.type, status: 'draft' };
     if (restoreRow) {
       if (!before || Number(restoreRow.cid) !== Number(cid) || restoreRow.type !== before.row.type)
         fail('修订路由身份不匹配');
@@ -322,13 +322,9 @@ export async function saveContent(
     }
     if (creating && !/^<!--markdown-->/i.test(input.text ?? ''))
       fail('新 Markdown 必须包含原始标记');
-    if (
-      !creating &&
-      !before.readOnly &&
-      input.text !== undefined &&
-      !/^<!--markdown-->/i.test(input.text ?? '')
-    )
-      fail('不能转换现有 Markdown 格式');
+    if (!creating && !before.readOnly && input.text !== undefined && !restoreRow && !allowFormatChange &&
+      /^<!--markdown-->/i.test(String(input.text)) !== /^<!--markdown-->/i.test(String(before.row.text ?? '')))
+      fail('不能转换现有正文格式；HTML 原文使用源码编辑，Markdown 保留原始标记');
     if (before && isMoment(before.fields) && !moment) throw new HttpError(422, '请使用独立闲话入口');
     let row = before
       ? { ...before.row, ...input }
@@ -352,7 +348,7 @@ export async function saveContent(
     let nextFields =
       fields === undefined
         ? before?.fields || []
-        : checkedFields(fields, Number(row.cid || 1), before?.fields || [], !!restoreFields);
+        : checkedFields(fields, Number(row.cid || 1), fieldBaseline || before?.fields || [], !!restoreFields && !fieldBaseline);
     if (restoreFields) {
       const [schema] = await conn.query('SHOW COLUMNS FROM cms_fields'),
         allowed = new Set(schema.map((c) => c.Field));
@@ -384,7 +380,7 @@ export async function saveContent(
       input.type = row.type;
       input.status = row.status;
     } else if (before && isWorkingDraft(before.row)) {
-      row.type = 'post';
+      row.type = before.row.type === 'page_draft' ? 'page' : 'post';
       row.status = input.status ?? 'draft';
       input.type = row.type;
       input.status = row.status;
@@ -417,7 +413,7 @@ export async function saveContent(
       if (row.type === 'page' && !routeMap[String(row.cid)])
         fail('独立页发布前必须登记真实 CID 路由');
     }
-    if (!moment && row.type === 'post_draft' && input.status === 'publish')
+    if (!moment && ['post_draft','page_draft'].includes(row.type) && input.status === 'publish')
       fail('历史子草稿不能直接发布，请在源内容恢复修订');
     if (row.slug && (!before || (input.slug !== undefined && input.slug !== before.row.slug))) {
       const [[dup]] = await conn.query(
@@ -501,6 +497,7 @@ export async function saveContent(
         after.fields.some((f) => !nextFields.some((expected) => expected.name === f.name)))
     )
       fail('字段名按数据库排序规则发生冲突，请使用唯一名称');
+    await syncPublicationSchedule(conn, after.row);
     await sourceChanged(conn, after.row, after.fields);
     await archive(conn, after, revision, creating ? 'create' : 'save');
     const changeId = await recordChange(
@@ -541,7 +538,7 @@ export async function deleteContent(db, cid, expectedRevision, { moment = false 
     await requireAuthoring(conn);
     const before = await readContent(conn, cid, { lock: true });
     revisionMatches(before.revision, expectedRevision);
-    if (before.row.type === 'post_draft' && Number(before.row.parent || 0) !== 0) throw new HttpError(422, '历史关联子草稿保留只读');
+    if (['post_draft','page_draft'].includes(before.row.type) && Number(before.row.parent || 0) !== 0) throw new HttpError(422, '历史关联子草稿保留只读');
     if (isMoment(before.fields) !== moment || (moment && (Number(before.row.parent || 0) !== 0 || !['post','post_draft'].includes(before.row.type)))) throw new HttpError(422, '请在对应文章或独立闲话入口删除');
     await archive(conn, before, before.revision, 'baseline');
     const revision = String(BigInt(before.revision) + 1n);
@@ -552,6 +549,8 @@ export async function deleteContent(db, cid, expectedRevision, { moment = false 
     await conn.query('DELETE FROM cms_relationships WHERE cid=?', [cid]);
     await conn.query('DELETE FROM cms_fields WHERE cid=?', [cid]);
     await conn.query('DELETE FROM cms_contents WHERE cid=?', [cid]);
+    await conn.query('DELETE FROM cms_working_drafts WHERE cid=?', [cid]);
+    await conn.query('DELETE FROM cms_publication_schedule WHERE cid=?', [cid]);
     for (const mid of before.metaIds)
       await conn.query(
         "UPDATE cms_metas m SET count=(SELECT COUNT(*) FROM cms_relationships r JOIN cms_contents c ON c.cid=r.cid WHERE r.mid=m.mid AND c.status='publish' AND c.type IN ('post','page') AND COALESCE(c.password,'')='') WHERE m.mid=?",
@@ -569,4 +568,26 @@ export async function deleteContent(db, cid, expectedRevision, { moment = false 
     );
     return { cid, revision, changeId };
   });
+}
+
+async function syncPublicationSchedule(conn, row) {
+  if (isPublic(row) && Number(row.created) > Math.floor(Date.now() / 1000))
+    await conn.query('INSERT INTO cms_publication_schedule(cid,due_at) VALUES(?,?) ON DUPLICATE KEY UPDATE due_at=VALUES(due_at)', [row.cid,row.created]);
+  else await conn.query('DELETE FROM cms_publication_schedule WHERE cid=?', [row.cid]);
+}
+// Called under the outbox consumer's authoring lock. This also discovers future
+// rows imported before the application knew about schedules.
+export async function enqueueDuePublications(conn) {
+  await conn.query("INSERT IGNORE INTO cms_publication_schedule(cid,due_at) SELECT cid,created FROM cms_contents WHERE type IN ('post','page') AND status='publish' AND COALESCE(password,'')='' AND created>UNIX_TIMESTAMP()");
+  const [rows] = await conn.query('SELECT cid,due_at FROM cms_publication_schedule WHERE due_at<=UNIX_TIMESTAMP() ORDER BY due_at,cid LIMIT 100 FOR UPDATE');
+  let queued = 0;
+  for (const scheduled of rows) {
+    const [[content]] = await conn.query('SELECT cid,created,type,status,password FROM cms_contents WHERE cid=?', [scheduled.cid]);
+    const row = { ...scheduled, ...content };
+    if (isPublic(row) && Number(row.created) === Number(row.due_at)) {
+      await recordChange(conn, 'content', row.cid, 'scheduled-publish', { dueAt: Number(row.due_at) }, true);
+      await conn.query('DELETE FROM cms_publication_schedule WHERE cid=?', [row.cid]);queued++;
+    } else await syncPublicationSchedule(conn, row);
+  }
+  return queued;
 }

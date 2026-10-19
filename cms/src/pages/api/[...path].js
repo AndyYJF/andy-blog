@@ -1,4 +1,6 @@
 import { managedPageKind, readManagedPage } from '../../../../scripts/lib/managed-pages.js';
+import { getWorkingDraft, saveWorkingDraft, publishWorkingDraft, discardWorkingDraft, listLegacyDrafts, importLegacyDraft } from '../../lib/working-drafts.js';
+import { bulkContent } from '../../lib/bulk-content.js';
 import { listContent } from '../../lib/content-list.js';
 import { listMoments, getMoment, saveMoment, deleteMoment } from '../../lib/moments.js';
 import { database } from '../../lib/db.js';
@@ -17,7 +19,7 @@ import {
 } from '../../lib/security.js';
 import * as auth from '../../lib/auth.js';
 import { saveContent, readContent, deleteContent, restoreContent } from '../../lib/content.js';
-import { listMetas, saveMeta, deleteMeta } from '../../lib/metas.js';
+import { listMetas, saveMeta, deleteMeta, mergeTags } from '../../lib/metas.js';
 import {
   translationState,
   saveTranslation,
@@ -26,6 +28,7 @@ import {
   retryTranslation,
 } from '../../lib/i18n.js';
 import { preview } from '../../lib/preview.js';
+import { listMedia } from '../../lib/media-library.js';
 import { uploadImage } from '../../lib/media.js';
 import { retryPublish } from '../../lib/outbox.js';
 import { requestFormal, formalStatus } from '../../lib/formal-preview.js';
@@ -59,8 +62,11 @@ export async function ALL(ctx) {
       'moment/list',
       'moment/get',
       'content/get',
+      'content/working-draft',
+      'content/legacy-drafts',
       'content/revisions',
       'metas/list',
+      'media/list',
       'translation/get',
       'publish/status',
       'preview/formal/status',
@@ -161,7 +167,7 @@ export async function ALL(ctx) {
       );
       result = rows;
     } else if (key === 'content/list' && !post) {
-      result = await listContent(db, url.searchParams.get('kind') ?? 'all');
+      result = await listContent(db, url.searchParams.get('kind') ?? 'all', Object.fromEntries(url.searchParams));
     } else if (key === 'moment/list' && !post) result = await listMoments(db, Object.fromEntries(url.searchParams));
     else if (key === 'moment/get' && !post) result = await getMoment(db, url.searchParams.get('cid'));
     else if (key === 'moment/save' && post) result = await saveMoment(db, body);
@@ -172,12 +178,21 @@ export async function ALL(ctx) {
       const kind = managedPageKind(routes[String(result.row.cid)], result.row);
       if (kind) result.managedPage = { kind, config: readManagedPage(result.fields, kind), initialized: result.fields.some(f => f.name === 'page_config') };
     }
+    else if (key === 'content/working-draft' && !post) result = await getWorkingDraft(db, url.searchParams.get('cid'));
+    else if (key === 'content/legacy-drafts' && !post) result = await listLegacyDrafts(db, url.searchParams.get('cid'));
+    else if (key === 'content/working-draft/import-legacy' && post) result = await importLegacyDraft(db, body, { routeMap: JSON.parse(await readFile(path.join(repositoryRoot(), 'data/route-map.json'), 'utf8')) });
+    else if (key === 'content/working-draft/save' && post)
+      result = await saveWorkingDraft(db, body, { routeMap: JSON.parse(await readFile(path.join(repositoryRoot(), 'data/route-map.json'), 'utf8')) });
+    else if (key === 'content/working-draft/publish' && post)
+      result = await publishWorkingDraft(db, body, { routeMap: JSON.parse(await readFile(path.join(repositoryRoot(), 'data/route-map.json'), 'utf8')) });
+    else if (key === 'content/working-draft/discard' && post) result = await discardWorkingDraft(db, body);
     else if (key === 'content/save' && post)
       result = await saveContent(db, body, {
         routeMap: JSON.parse(
           await readFile(path.join(repositoryRoot(), 'data/route-map.json'), 'utf8'),
         ),
       });
+    else if (key === 'content/bulk' && post) result = await bulkContent(db, body, { routeMap: JSON.parse(await readFile(path.join(repositoryRoot(), 'data/route-map.json'), 'utf8')) });
     else if (key === 'content/delete' && post)
       result = await deleteContent(db, body.cid, body.expectedRevision);
     else if (key === 'content/restore' && post)
@@ -192,8 +207,10 @@ export async function ALL(ctx) {
         [url.searchParams.get('cid')],
       );
       result = rows;
-    } else if (key === 'metas/list' && !post) result = await listMetas(db);
+    } else if (key === 'media/list' && !post) result = await listMedia(db, Object.fromEntries(url.searchParams), { origin: cfg.origin });
+    else if (key === 'metas/list' && !post) result = await listMetas(db);
     else if (key === 'metas/save' && post) result = await saveMeta(db, body);
+    else if (key === 'metas/merge' && post) result = await mergeTags(db, body);
     else if (key === 'metas/delete' && post)
       result = await deleteMeta(db, body.mid, body.expectedRevision);
     else if (key === 'translation/get' && !post)
@@ -224,17 +241,18 @@ export async function ALL(ctx) {
       const [rows] = await db.query(
         'SELECT event_id,change_id,status,attempts,max_attempts,next_retry_at,last_error,updated_at FROM cms_publish_outbox ORDER BY event_id DESC LIMIT 50',
       );
-      result = { events: rows, statusUrl: process.env.CMS_BUILD_STATUS_URL || null };
+      const [scheduled] = await db.query('SELECT s.cid,s.due_at,c.title FROM cms_publication_schedule s JOIN cms_contents c ON c.cid=s.cid ORDER BY s.due_at,s.cid LIMIT 50');
+      result = { events: rows, scheduled, statusUrl: process.env.CMS_BUILD_STATUS_URL || null };
     } else throw new HttpError(404, '接口不存在');
-    if (result.flow) {
+    if (result?.flow) {
       setFlowCookie(ctx.cookies, result.flow);
       delete result.flow;
     }
-    if (result.token) {
+    if (result?.token) {
       setSessionCookie(ctx.cookies, result.token);
       delete result.token;
     }
-    if (result.loggedOut) clearSessionCookie(ctx.cookies);
+    if (result?.loggedOut) clearSessionCookie(ctx.cookies);
     return json({ ok: true, data: result });
   } catch (e) {
     return json(

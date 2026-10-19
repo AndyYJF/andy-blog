@@ -1,10 +1,12 @@
 import fs from 'node:fs/promises';
+import { enqueueDuePublications } from './content.js';
 import crypto from 'node:crypto';
 import { transaction, requireAuthoring, HttpError } from './db.js';
 import { unixNow } from './security.js';
 export async function claimPublish(db, owner, { leaseSeconds = 60 } = {}) {
   return transaction(db, async (conn) => {
-    await requireAuthoring(conn);
+    await requireAuthoring(conn, { exclusive: true });
+    await enqueueDuePublications(conn);
     await conn.query(
       "UPDATE cms_publish_outbox SET status=IF(attempts>=max_attempts,'failed','pending'),lease_owner=NULL,lease_until=NULL,updated_at=UNIX_TIMESTAMP() WHERE status='sending' AND lease_until<=UNIX_TIMESTAMP()",
     );

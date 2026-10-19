@@ -1,3 +1,4 @@
+import { openMediaLibrary } from './media-library.js';
 import { mountManagedPage } from './managed-page-editor.js';
 import { effectiveStatus, isPublished } from '../lib/content-status.js';
 import { mountMoments } from './moments.js';
@@ -45,6 +46,7 @@ const contentLabel = (value) =>
     post: '文章',
     post_draft: '文章',
     page: '独立页',
+    page_draft: '独立页',
     draft: '草稿',
     publish: '已发布',
     private: '私密',
@@ -74,6 +76,10 @@ let csrf = '',
   editEpoch = 0,
   documentEpoch = 0,
   translationDirty = false;
+let listReady = false;
+const selectedContents = new Map();
+let listFilters = { q: '', status: '', category: '' }, listCursor, listRequest, listGeneration = 0;
+const listPageSize = 40;
 let touched = new Set();
 let noticeTimer;
 const announce = (message) => {
@@ -242,8 +248,8 @@ async function renderEditorList() {
   managedEditor = undefined;
   joeEditor?.dispose();
   joeEditor = undefined;
-  const [rows, metas] = await Promise.all([api(editorListApi), api('metas/list')]);
-  app.innerHTML = `<div class="workspace"><div class="document-nav"><div class="toolbar"><button id="new" class="primary">新建${editorLabel}</button><button id="metas">分类/标签</button></div><details class="sidebar"><summary>选择${editorLabel}</summary><ol>${rows.map((r) => `<li><button data-cid="${r.cid}">${esc(r.title || '无题')}<small>${esc(contentLabel(r.type))} · ${esc(contentLabel(effectiveStatus(r)))} · #${r.cid}</small></button></li>`).join('')}</ol></details></div><section class="editor-panel" id="document"><h1>${editorKind === 'page' ? '管理独立页' : '开始写作'}</h1><p>选择${editorLabel}，或新建草稿。</p></section></div>`;
+  const metas = await api('metas/list');
+  app.innerHTML = `<div class="workspace"><div class="document-nav"><div class="toolbar"><button id="new" class="primary">新建${editorLabel}</button><button id="metas">分类/标签</button></div><details class="sidebar"><summary>选择${editorLabel}</summary><div class="content-picker"><form id="content-filter" class="content-filter"><label>标题关键词 / CID<input id="content-query" type="search" maxlength="200" value="${esc(listFilters.q)}"/></label><label>状态<select id="content-status"><option value="">全部状态</option>${['draft','publish','private','waiting','hidden'].map(s => `<option value="${s}" ${listFilters.status === s ? 'selected' : ''}>${esc(contentLabel(s))}</option>`).join('')}</select></label><label>分类<select id="content-category"><option value="">全部分类</option>${metas.filter(m => m.type === 'category').map(m => `<option value="${m.mid}" ${listFilters.category === String(m.mid) ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}</select></label><div class="toolbar"><button>筛选</button><button type="button" id="content-reset">清除筛选</button></div></form><p id="content-list-status" role="status"></p><div class="content-bulk-controls"><label><input type="checkbox" id="content-select-all"/> 全选已加载内容</label><small>修改草稿须在编辑页单独发布；批量状态只作用于原稿。</small><span id="content-selected-count"></span><select id="content-bulk-action" aria-label="批量操作"><option value="delete">删除</option><option value="publish">标记发布（保留密码）</option><option value="private">标记私密</option><option value="waiting">标记待审核</option><option value="hidden">标记隐藏</option></select><button type="button" id="content-bulk-apply" disabled>应用到选中项</button></div><ol></ol><button id="content-more" type="button" hidden>加载更多</button></div></details></div><section class="editor-panel" id="document"><h1>${editorKind === 'page' ? '管理独立页' : '开始写作'}</h1><p>选择${editorLabel}，或新建草稿。</p></section></div>`;
   on('#new', 'click', async () => {
     if (!mayDiscard()) return;
     const latestMetas = await api('metas/list'),
@@ -272,16 +278,21 @@ async function renderEditorList() {
     if (editorKind === 'page') announce('独立页保存后取得 CID；发布前需登记既有路由表');
   });
   on('#metas', 'click', async () => metaDialog(await api('metas/list')));
-  document.querySelectorAll('[data-cid]').forEach((button) =>
-    button.addEventListener('click', async () => {
-      try {
-        if (!mayDiscard()) return;
-        await openDocument(await api(`content/get?cid=${button.dataset.cid}`), metas);
-      } catch (e) {
-        announce(e.message);
-      }
-    }),
-  );
+  on('#content-filter', 'submit', async (event) => {
+    event.preventDefault();
+    listFilters = { q: document.querySelector('#content-query').value.trim(), status: document.querySelector('#content-status').value, category: document.querySelector('#content-category').value };
+    await refreshArticleList();
+  });
+  on('#content-reset', 'click', async () => {
+    listFilters = { q: '', status: '', category: '' };
+    document.querySelector('#content-query').value = '';
+    document.querySelector('#content-status').value = '';
+    document.querySelector('#content-category').value = '';
+    await refreshArticleList();
+  });
+  on('#content-more', 'click', () => refreshArticleList({ append: true }));
+  bindBulkControls();
+  await refreshArticleList();
 }
 const decorations = ViewPlugin.fromClass(
   class {
@@ -309,7 +320,7 @@ const decorations = ViewPlugin.fromClass(
   { decorations: (v) => v.decorations },
 );
 async function openDocument(data, metas) {
-  if (editorKind === 'page' ? data.row.type !== 'page' : !['post', 'post_draft'].includes(data.row.type))
+  if (editorKind === 'page' ? !['page','page_draft'].includes(data.row.type) : !['post', 'post_draft'].includes(data.row.type))
     throw new Error('请在对应的文章或独立页入口编辑');
   managedEditor?.dispose();
   managedEditor = undefined;
@@ -336,7 +347,7 @@ async function openDocument(data, metas) {
     return;
   }
   document.querySelector('#document').innerHTML =
-    `<div class="toolbar"><button id="save" class="primary">保存</button><button id="publish">发布</button><button id="translations" ${data.row.cid ? '' : 'disabled'}>译文</button><button id="delete" class="danger" ${data.row.cid ? '' : 'disabled'}>删除</button><span id="autosave-status" class="status" role="status"></span><span class="status" id="save-status">${data.row.cid ? `#${data.row.cid} · 版本 ${data.revision}` : '新草稿'}</span></div><div class="editor-meta"><label>标题<input id="title" maxlength="200" value="${esc(data.row.title)}"/></label><label>slug<input id="slug" maxlength="200" value="${esc(data.row.slug)}"/></label><label>状态<select id="status">${['draft', 'publish', 'private', 'waiting', 'hidden'].map((s) => `<option ${s === effectiveStatus(data.row) ? 'selected' : ''}>${s}</option>`).join('')}</select></label></div><div class="toolbar"><label><input type="checkbox" id="source-mode"/> 源码模式</label><span id="preview-status">交互预览</span></div><div id="newline-warning" ${model.mixed ? '' : 'hidden'} class="warning">检测到混合换行：${esc(JSON.stringify(model.counts))}。无改动将保留原文。实际编辑需明确规范化。<button id="normalize-lf">统一为 LF</button><button id="normalize-crlf">统一为 CRLF</button><pre id="newline-diff"></pre></div>${data.readOnly ? '<p class="warning">旧 HTML、Moments 或历史子草稿正文只读；原文完整保留。</p>' : ''}<div class="split"><div id="code" class="code"></div><iframe id="preview" title="隔离的交互预览" sandbox="allow-scripts"></iframe></div><details><summary>高级设置与修订历史</summary><div class="advanced"><div class="options"><label><input id="allowComment" type="checkbox" ${data.row.allowComment === '1' || data.row.allowComment === 1 ? 'checked' : ''}/> 允许评论</label><label><input id="allowFeed" type="checkbox" ${data.row.allowFeed === '1' || data.row.allowFeed === 1 ? 'checked' : ''}/> 允许订阅</label></div><label>分类 / 标签<select id="meta-select" multiple>${metas.map((m) => `<option value="${m.mid}" ${data.metaIds.includes(Number(m.mid)) ? 'selected' : ''}>${esc(m.type)} · ${esc(m.name)}</option>`).join('')}</select></label><label>自定义字段（JSON，保留历史值）<textarea id="fields">${esc(
+    `<div class="toolbar"><button id="save" class="primary">保存</button><button id="publish">发布</button><button id="translations" ${data.row.cid ? '' : 'disabled'}>译文</button><button id="delete" class="danger" ${data.row.cid ? '' : 'disabled'}>删除</button><span id="autosave-status" class="status" role="status"></span><span class="status" id="save-status">${data.row.cid ? `#${data.row.cid} · 版本 ${data.revision}` : '新草稿'}</span></div><div class="editor-meta"><label>标题<input id="title" maxlength="200" value="${esc(data.row.title)}"/></label><label>slug<input id="slug" maxlength="200" value="${esc(data.row.slug)}"/></label><label>状态<select id="status">${['draft', 'publish', 'private', 'waiting', 'hidden'].map((s) => `<option ${s === effectiveStatus(data.row) ? 'selected' : ''}>${s}</option>`).join('')}</select></label></div><div class="toolbar"><label><input type="checkbox" id="source-mode"/> 源码模式</label><span id="preview-status">交互预览</span></div><div id="newline-warning" ${model.mixed ? '' : 'hidden'} class="warning">检测到混合换行：${esc(JSON.stringify(model.counts))}。无改动将保留原文。实际编辑需明确规范化。<button id="normalize-lf">统一为 LF</button><button id="normalize-crlf">统一为 CRLF</button><pre id="newline-diff"></pre></div>${data.readOnly ? '<p class="warning">历史子草稿原档只读，可载入父稿的修改草稿继续编辑。</p>' : !model.marker ? '<p id="html-source-notice" class="warning">HTML 源码编辑：保存保留原格式；实时预览经过清理，不执行正文脚本。</p>' : ''}<div class="split"><div id="code" class="code"></div><iframe id="preview" title="隔离的交互预览" sandbox="allow-scripts"></iframe></div><details><summary>高级设置与修订历史</summary><div class="advanced"><div class="options"><label><input id="allowComment" type="checkbox" ${data.row.allowComment === '1' || data.row.allowComment === 1 ? 'checked' : ''}/> 允许评论</label><label><input id="allowFeed" type="checkbox" ${data.row.allowFeed === '1' || data.row.allowFeed === 1 ? 'checked' : ''}/> 允许订阅</label></div><label>分类 / 标签<select id="meta-select" multiple>${metas.map((m) => `<option value="${m.mid}" ${data.metaIds.includes(Number(m.mid)) ? 'selected' : ''}>${esc(m.type)} · ${esc(m.name)}</option>`).join('')}</select></label><label>自定义字段（JSON，保留历史值）<textarea id="fields">${esc(
       JSON.stringify(
         data.fields.map(({ cid, ...f }) => f),
         null,
@@ -344,6 +355,7 @@ async function openDocument(data, metas) {
       ),
     )}</textarea></label><label>${editorLabel}访问密码（留空不设密码）<input id="password" type="password" value="${esc(data.row.password)}" autocomplete="off"/></label><div class="toolbar"><button id="history" ${data.row.cid ? '' : 'disabled'}>查看修订</button><button id="download-raw">导出当前原文</button></div><div id="revision-list"></div></div></details><details><summary>发布记录</summary><p>保存成功、请求已接收和上线是不同状态。202 仅表示请求入队。</p><div id="publish-events"></div></details>`;
   arrangeJoeLayout(data, metas);
+  if (!model.marker) { const source = document.querySelector('#source-mode');source.checked = true;source.disabled = true; }
   const mode = new Compartment();
   view = new EditorView({
     parent: document.querySelector('#code'),
@@ -355,7 +367,7 @@ async function openDocument(data, metas) {
         highlightActiveLine(),
         history(),
         keymap.of([...defaultKeymap, ...historyKeymap]),
-        markdown(),
+        ...(model.marker ? [markdown()] : []),
         syntaxHighlighting(joeHighlight),
         mode.of(decorations),
         EditorView.lineWrapping,
@@ -428,7 +440,7 @@ async function openDocument(data, metas) {
       url = URL.createObjectURL(new Blob([raw], { type: 'text/plain;charset=utf-8' })),
       a = document.createElement('a');
     a.href = url;
-    a.download = `cms-${current.row.cid || 'draft'}.md`;
+    a.download = 'cms-' + (current.row.cid || 'draft') + (model.marker ? '.md' : '.html');
     a.click();
     URL.revokeObjectURL(url);
   });
@@ -461,6 +473,7 @@ async function openDocument(data, metas) {
   on('#translations', 'click', () => translationDialog());
   addFieldControls();
   addUploadControl();
+  addMediaLibraryControl();
   addFormalControl();
   enhanceEditorControls();
   editorPresentation = mountEditorPresentation({
@@ -474,6 +487,7 @@ async function openDocument(data, metas) {
     parent: document.querySelector('.editor-card'),
     editor: () => view,
     readOnly: data.readOnly,
+    sourceFormat: model.marker ? 'markdown' : 'html',
     onSave: () => save(),
     onPublish: () => save('publish'),
     onUpload: (file) => file ? joeUploadImage(file) : document.querySelector('#joe-upload-input')?.click(),
@@ -492,15 +506,77 @@ async function openDocument(data, metas) {
     }
   };
   await refreshPublish();
+  await workingDraftControls(metas);
+  await legacyDraftControls(metas);
   updateAutosaveStatus();
   queuePreview();
 }
+async function workingDraftControls(metas) {
+  document.querySelector('#working-draft-controls')?.remove();
+  const editing = current.workingDraft, docEpoch = documentEpoch;
+  document.querySelector('#save').textContent = editing ? '保存修改草稿' : '保存';
+  document.querySelector('#publish').textContent = editing ? '发布修改草稿' : '发布';
+  document.querySelector('#status').disabled = !!editing;
+  for (const id of ['translations', 'history', 'delete']) document.querySelector('#' + id).disabled = !current.row.cid || !!editing;
+  document.querySelector('#save').disabled = !!current.readOnly || !!editing?.stale;
+  document.querySelector('#publish').disabled = !!current.readOnly || !!editing?.stale;
+  if (!current.row.cid || (!editing && (!isPublished(current.row) || current.readOnly))) return;
+  const draft = editing ? current : await api('content/working-draft?cid=' + current.row.cid);
+  if (docEpoch !== documentEpoch) return;
+  const box = document.createElement('section');
+  box.id = 'working-draft-controls'; box.className = 'working-draft-controls';
+  box.innerHTML = editing
+    ? '<p role="status">正在编辑修改草稿 · 基于公开版本 ' + esc(editing.baseRevision) + (editing.stale ? '；线上内容已变化，请先导出保留草稿，再对照新版本处理。' : '；保存与自动保存均不会更新线上，点击「发布修改草稿」后才提交公开变更。') + '</p><div class="toolbar"><button id="view-published">查看线上版本</button><button id="discard-working-draft" class="danger">丢弃修改草稿</button></div>'
+    : '<p>已发布内容可以另存修改草稿，线上版本保持原样。</p><div class="toolbar"><button id="save-working-draft" ' + (draft ? 'disabled' : '') + '>另存修改草稿</button>' + (draft ? '<button id="continue-working-draft">继续修改草稿</button>' : '') + '</div>';
+  document.querySelector('#document').prepend(box);
+  on('#save-working-draft', 'click', () => save('working-draft'));
+  on('#continue-working-draft', 'click', async () => {
+    if (!mayDiscard()) return;
+    const latest = await api('content/working-draft?cid=' + current.row.cid);
+    if (!latest) throw new Error('修改草稿已被删除，请重新加载');
+    await openDocument(latest, metas);
+  });
+  on('#view-published', 'click', async () => {
+    if (!mayDiscard()) return;
+    await openDocument(await api('content/get?cid=' + current.row.cid), metas);
+  });
+  on('#discard-working-draft', 'click', async () => {
+    if (!mayDiscard() || !confirm('确认丢弃修改草稿？线上内容保持原样。')) return;
+    await api('content/working-draft/discard', { cid: current.row.cid, expectedDraftRevision: current.workingDraft.revision });
+    dirty = false;
+    await openDocument(await api('content/get?cid=' + current.row.cid), metas);
+    announce('修改草稿已丢弃，线上内容未变');
+  });
+  if (editing) document.querySelector('#editor-subtitle').textContent = '当前编辑的是未发布的修改草稿';
+}
+
+async function legacyDraftControls(metas) {
+  document.querySelector('#legacy-draft-controls')?.remove();
+  if (!current.row.cid) return;
+  const target = documentEpoch, childView = ['post_draft','page_draft'].includes(current.row.type) && Number(current.row.parent || 0) > 0,
+    children = childView ? [{...current.row, revision: current.revision}] : await api('content/legacy-drafts?cid=' + current.row.cid);
+  if (target !== documentEpoch || !children.length) return;
+  const box = document.createElement('section');box.id='legacy-draft-controls';box.className='working-draft-controls';
+  box.innerHTML='<p>历史子草稿原档保留；载入后编辑父稿的私有修改副本，明确发布才更新父稿。</p><label>历史子草稿<select id="legacy-draft-select">'+children.map(child=>'<option value="'+child.cid+'">#'+child.cid+' · '+esc(child.title || '无题')+'</option>').join('')+'</select></label><button id="legacy-draft-load" type="button">载入父稿修改草稿</button>';
+  document.querySelector('#document').prepend(box);
+  on('#legacy-draft-load','click',async()=>{
+    if (savingPromise) throw Error('正在保存，请稍后载入');
+    if (!mayDiscard()) return;
+    const child=children.find(row=>String(row.cid)===document.querySelector('#legacy-draft-select').value),
+      parent=await api('content/get?cid='+(childView ? current.row.parent : current.row.cid)),
+      existing=await api('content/working-draft?cid='+parent.row.cid);
+    if (existing && !confirm('父稿已有修改草稿。确认用选中的历史子草稿替换该副本？线上原稿和历史子草稿原档均保留。')) return;
+    const result=await api('content/working-draft/import-legacy',{cid:parent.row.cid,childCid:child.cid,expectedRevision:parent.revision,expectedChildRevision:String(child.revision),expectedDraftRevision:existing?.workingDraft.revision || '0'});
+    if (target !== documentEpoch) return;
+    await openDocument(result,metas);announce('历史子草稿已载入私有修改副本，原档和线上正文保持原样');
+  });
+}
+
 function autosaveEligible() {
   return (
     current &&
     !current.readOnly &&
-    effectiveStatus(current.row) === 'draft' &&
-    document.querySelector('#status')?.value === 'draft'
+    (current.workingDraft ? !current.workingDraft.stale : effectiveStatus(current.row) === 'draft' && document.querySelector('#status')?.value === 'draft')
   );
 }
 function updateAutosaveStatus(message) {
@@ -557,7 +633,7 @@ async function save(status, { automatic = false } = {}) {
   if (savingPromise) {
     await savingPromise;
     if (epoch !== documentEpoch) return;
-    if (automatic && !dirty) return;
+    if (automatic && (!dirty || !autosaveEligible() || autosavePaused)) return;
   }
   savingPromise = saveCurrent(status, { automatic });
   try {
@@ -585,10 +661,11 @@ async function saveCurrent(status, { automatic }) {
     title: document.querySelector('#title').value,
     slug: document.querySelector('#slug').value,
     text: raw,
-    status: status || document.querySelector('#status').value,
+    status: status === 'working-draft' ? current.row.status : status || document.querySelector('#status').value,
     allowComment: document.querySelector('#allowComment').checked ? '1' : '0',
     allowFeed: document.querySelector('#allowFeed').checked ? '1' : '0',
     password: document.querySelector('#password').value || null,
+    ...(editorKind === 'page' ? { order: Number(document.querySelector('#page-order').value) } : {}),
   })) {
     if (
       (touched.has(key) || key === 'text' || (key === 'status' && status)) &&
@@ -615,7 +692,16 @@ async function saveCurrent(status, { automatic }) {
       if (!Number.isInteger(epoch)) throw new Error('日期无效');
       body.patch[key] = epoch;
     }
-  const result = await api('content/save', body);
+  let result;
+  const working = status === 'working-draft' || !!current.workingDraft;
+  if (working) {
+    result = await api('content/working-draft/save', { ...body, expectedDraftRevision: current.workingDraft?.revision || '0' });
+    if (status === 'publish') {
+      if (docEpoch !== documentEpoch) return result;
+      current = result;
+      result = await api('content/working-draft/publish', { cid: result.row.cid, expectedRevision: result.revision, expectedDraftRevision: result.workingDraft.revision });
+    }
+  } else result = await api('content/save', body);
   if (docEpoch !== documentEpoch) return result;
   current = result;
   model = editorModel(String(result.row.text ?? ''));
@@ -645,9 +731,12 @@ async function saveCurrent(status, { automatic }) {
   updateAutosaveStatus(automatic ? `草稿已自动保存 · ${savedAt}` : '已保存 · ' + savedAt);
   await refreshArticleList();
   await refreshPublish();
+  await workingDraftControls(await api('metas/list'));
   if (!automatic)
     announce(
-      result.noop
+      result.workingDraft
+        ? '修改草稿已保存；线上内容未更改'
+        : result.noop
         ? '原文无改动，保持原值'
         : result.publishQueued
           ? '保存成功；公开变更已写入发布队列'
@@ -662,7 +751,7 @@ async function refreshPublish() {
   const data = await api('publish/status');
   const node = document.querySelector('#publish-events');
   if (node)
-    node.innerHTML = `${data.statusUrl ? `<p><a href="${esc(data.statusUrl)}" target="_blank" rel="noopener">构建状态页</a></p>` : ''}<ul>${data.events
+    node.innerHTML = (data.scheduled?.length ? '<p>定时等待：'+data.scheduled.map(item=>'#'+esc(item.cid)+' · '+esc(new Date(Number(item.due_at)*1000).toLocaleString())).join('；')+'</p>' : '') + `${data.statusUrl ? `<p><a href="${esc(data.statusUrl)}" target="_blank" rel="noopener">构建状态页</a></p>` : ''}<ul>${data.events
       .slice(0, 8)
       .map(
         (e) =>
@@ -690,26 +779,49 @@ function metaDialog(metas) {
   dialog(
     '<h2>分类 / 标签</h2><form id="meta-form"><label>选项<select id="meta-id"><option value="">新建</option>' +
       metas.map((m) => '<option value="' + m.mid + '">' + esc(m.name) + '</option>').join('') +
-      '</select></label><label>名称<input id="meta-name" required/></label><label>slug<input id="meta-slug" required/></label><label>类型<select id="meta-type"><option value="tag">标签</option><option value="category">分类</option></select></label><label>说明<textarea id="meta-description"></textarea></label><label>排序<input id="meta-order" type="number" min="0" value="0"/></label><p><button class="primary">保存</button> <button id="meta-delete" class="danger" type="button" disabled>删除</button></p></form>',
+      '</select></label><label>名称<input id="meta-name" required/></label><label>slug<input id="meta-slug" required/></label><label>类型<select id="meta-type"><option value="tag">标签</option><option value="category">分类</option></select></label><label>父分类<select id="meta-parent"><option value="0">无父分类</option></select></label><label>说明<textarea id="meta-description"></textarea></label><label>排序<input id="meta-order" type="number" min="0" value="0"/></label><p><button class="primary">保存</button> <button id="meta-delete" class="danger" type="button" disabled>删除</button></p></form><details><summary>合并标签</summary><form id="tag-merge-form"><label>来源标签<select id="tag-merge-sources" multiple required>' + metas.filter(m => m.type === 'tag').map(m => '<option value="' + m.mid + '">' + esc(m.name) + '</option>').join('') + '</select></label><label>并入目标<select id="tag-merge-target" required><option value="">选择现有标签</option>' + metas.filter(m => m.type === 'tag').map(m => '<option value="' + m.mid + '">' + esc(m.name) + '</option>').join('') + '</select></label><p>合并保留所有稿件关联，删除来源标签；关联稿件版本会更新。</p><button>合并选中标签</button></form></details>',
   );
+  on('#tag-merge-form', 'submit', async event => {
+    event.preventDefault();
+    const target = metas.find(m => String(m.mid) === document.querySelector('#tag-merge-target').value),
+      sources = [...document.querySelector('#tag-merge-sources').selectedOptions].map(o => metas.find(m => String(m.mid) === o.value));
+    if (!target || !sources.length || sources.some(m => m.mid === target.mid)) throw new Error('请选择来源与不同的目标标签');
+    if (!confirm('确认将选中标签并入「' + target.name + '」？来源标签将删除，稿件关联保留。')) return;
+    await api('metas/merge', { target: { mid: target.mid, expectedRevision: target.revision }, sources: sources.map(m => ({ mid: m.mid, expectedRevision: m.revision })) });
+    document.querySelector('dialog').close(); await refreshMetaOptions();
+    announce('标签已合并；关联稿件版本已变化，请保留输入后重新加载');
+  });
+  const updateParent = () => {
+    const selected = document.querySelector('#meta-id').value, category = document.querySelector('#meta-type').value === 'category',
+      parent = document.querySelector('#meta-parent'), value = parent.value;
+    parent.disabled = !category;
+    parent.innerHTML = '<option value="0">无父分类</option>' + metas.filter(m => m.type === 'category' && String(m.mid) !== selected).map(m => '<option value="' + m.mid + '">' + esc(m.name) + '</option>').join('');
+    parent.value = category ? value || '0' : '0';
+    if (!parent.value) parent.value = '0';
+  };
+  on('#meta-type', 'change', updateParent);
+  updateParent();
   on('#meta-id', 'change', (e) => {
     const row = metas.find((m) => String(m.mid) === e.target.value);
     for (const field of ['name', 'slug', 'type', 'description', 'order'])
       document.querySelector('#meta-' + field).value =
         row?.[field] ?? (field === 'type' ? 'tag' : field === 'order' ? '0' : '');
+    document.querySelector('#meta-type').disabled = !!row;
+    updateParent();
+    document.querySelector('#meta-parent').value = String(row?.parent || 0);
     document.querySelector('#meta-delete').disabled = !row;
   });
   on('#meta-form', 'submit', async (e) => {
     e.preventDefault();
     const row = metas.find((m) => String(m.mid) === document.querySelector('#meta-id').value),
       patch = {};
-    for (const key of ['name', 'slug', 'type', 'description', 'order']) {
+    for (const key of ['name', 'slug', 'type', 'description', 'order', 'parent']) {
       const input = document.querySelector('#meta-' + key).value,
         value =
-          key === 'order'
+          ['order', 'parent'].includes(key)
             ? Number(input)
             : key === 'description' && !input
-              ? (row?.description ?? null)
+              ? (row?.description === null || !row ? null : '')
               : input;
       if (!row || value !== row[key]) patch[key] = value;
     }
@@ -772,7 +884,7 @@ async function translationDialog() {
     );
   const signature = () => JSON.stringify(input());
   const node = dialog(
-    `<h2>英文译文</h2><p>当前源版本 ${state.source?.source_revision || 0} · <span id="translation-head">head ${head?.translation_revision || 0}</span> · ${esc(head?.publication_state || '尚无译文')}</p><label>历史版本<select id="translation-version"><option value="">新修订</option>${versions.map((v) => `<option value="${v.version_id}">#${v.version_id} · ${esc(v.author)} ${String(v.version_id) === String(head?.approved_version_id) ? '· 已批准' : ''}</option>`).join('')}</select></label><label>标题<input id="translation-title" maxlength="200"/></label><label>摘要<textarea id="translation-summary"></textarea></label><div class="translation-split"><label>正文<textarea id="translation-body"></textarea></label><div><p id="translation-preview-status" role="status">实时预览 · 自动更新</p><iframe id="translation-preview-frame" title="英文实时预览" sandbox="allow-scripts"></iframe></div></div><p id="translation-save-status" role="status">译文草稿自动保存 · 停止输入3秒后保存</p><p><button id="translation-save">保存译文草稿</button> <button id="translation-approve">批准所选版本</button> <button id="translation-toggle">${head?.publication_state === 'disabled' ? '启用' : '禁用'}英文发布</button></p>`,
+    `<h2>英文译文</h2><p>当前源版本 ${state.source?.source_revision || 0} · <span id="translation-head">head ${head?.translation_revision || 0}</span> · ${esc(head?.publication_state || '尚无译文')}</p><label>历史版本<select id="translation-version"><option value="">新修订</option>${versions.map((v) => `<option value="${v.version_id}">#${v.version_id} · ${esc(v.author)} ${String(v.version_id) === String(head?.approved_version_id) ? '· 已批准' : ''}</option>`).join('')}</select></label><label>标题<input id="translation-title" maxlength="200"/></label><label>摘要<textarea id="translation-summary"></textarea></label><div class="translation-split"><label>正文<textarea id="translation-body"></textarea></label><div><p id="translation-preview-status" role="status">实时预览 · 自动更新</p><iframe id="translation-preview-frame" title="英文实时预览" sandbox="allow-scripts"></iframe></div></div><p id="translation-save-status" role="status">译文草稿自动保存 · 停止输入3秒后保存</p><p><button id="translation-save">保存译文草稿</button> <button id="translation-approve">批准所选版本</button> <button id="translation-toggle">${head?.publication_state === 'disabled' ? '启用' : '禁用'}英文发布</button></p><details id="translation-job-state"><summary>翻译任务与英文上线记录</summary><button id="translation-jobs-refresh" type="button">刷新任务状态</button><div id="translation-job-list"></div><div id="translation-publication-list"></div></details>`,
     {
       beforeClose: () => {
         if (inflight) {
@@ -898,6 +1010,25 @@ async function translationDialog() {
     }
     loadVersion(select.value);
   });
+  async function renderTranslationJobs(latest) {
+    const jobs=node.querySelector('#translation-job-list'), publications=node.querySelector('#translation-publication-list');
+    jobs.replaceChildren();
+    for(const job of latest.jobs || []) {
+      const row=document.createElement('p');row.textContent='#'+job.job_id+' · '+job.status+' · 尝试 '+job.attempts+(job.last_error?' · '+job.last_error:'');
+      if(['failed','superseded','cancelled'].includes(job.status)) {
+        const retry=document.createElement('button');retry.type='button';retry.textContent='重试翻译';retry.dataset.translationRetry=job.job_id;
+        retry.disabled=String(job.expected_source_revision)!==String(latest.source?.source_revision)||job.expected_source_hash!==latest.source?.source_hash;
+        if(retry.disabled)retry.title='旧源任务保留历史，不能覆盖当前源版本';
+        retry.addEventListener('click',async()=>{try{retry.disabled=true;await api('translation/retry',{jobId:String(job.job_id)});await renderTranslationJobs(await api('translation/get?cid='+cid));announce('翻译任务已重新入队；批准和上线状态未改变');}catch(error){retry.disabled=false;announce(error.message);}});row.append(' ',retry);
+      }
+      jobs.append(row);
+    }
+    if(!jobs.children.length)jobs.textContent='暂无翻译任务';
+    publications.innerHTML='<h3>英文发布记录</h3><p>任务完成、人工批准和实际上线分别记录。</p>'+(latest.outbox||[]).map(event=>'<p>事件 '+esc(event.event_id)+' · 版本 '+esc(event.version_id)+' · '+esc(event.status)+(event.release_id?' · release '+esc(event.release_id):'')+'</p>').join('');
+    if(latest.ledger?.last_live_version_id){const observed=document.createElement('p');observed.textContent='已观察上线版本：'+latest.ledger.last_live_version_id;publications.append(observed);}
+  }
+  on('#translation-jobs-refresh','click',async()=>renderTranslationJobs(await api('translation/get?cid='+cid)));
+  await renderTranslationJobs(state);
   on('#translation-save', 'click', () => saveDraft(true));
   on('#translation-approve', 'click', async () => {
     if (inflight) await inflight;
@@ -1030,6 +1161,22 @@ function addFieldControls() {
     }),
   );
 }
+function addMediaLibraryControl() {
+  const button=document.createElement('button');button.type='button';button.id='media-library-open';button.textContent='已有图片 / 附件';button.disabled=current.readOnly;
+  document.querySelector('#source-mode').closest('.toolbar').append(button);
+  button.addEventListener('click',()=>{
+    const target=documentEpoch;
+    openMediaLibrary({api,announce,choose:item=>{
+      if(target!==documentEpoch)throw new Error('稿件已切换，请重新选择');
+      const {from,to}=view.state.selection.main,
+        label=(view.state.doc.sliceString(from,to)||item.title).replace(/[\\[\]]/g,c=>String.fromCharCode(92)+c),
+        url=item.url.replace(/[()]/g,c=>c==='('? '%28':'%29'),
+        insert=model.marker ? (item.isImage?'!':'')+'['+label+']('+url+')' : item.isImage ? '<img src="'+esc(item.url)+'" alt="'+esc(view.state.doc.sliceString(from,to)||item.title)+'">' : '<a href="'+esc(item.url)+'">'+esc(view.state.doc.sliceString(from,to)||item.title)+'</a>';
+      view.dispatch({changes:{from,to,insert},selection:{anchor:from+insert.length}});view.focus();
+    }});
+  });
+}
+
 function addFormalControl() {
   const button = document.createElement('button');
   button.type = 'button';
@@ -1046,6 +1193,7 @@ function addFormalControl() {
       const job = await api('preview/formal/request', {
         cid: current.row.cid,
         expectedRevision: current.revision,
+        ...(current.workingDraft ? { draftRevision: current.workingDraft.revision } : {}),
       });
       node = dialog(
         '<h2>正式构建预览</h2><p id="formal-status" role="status">请求已接收，正在隔离目录中构建。不会发布。</p><div id="formal-result"></div>',
@@ -1107,7 +1255,7 @@ function addUploadControl() {
       view.dispatch({
         changes: {
           from: view.state.selection.main.head,
-          insert: '![' + file.name.replace(/[\[\]\r\n]/g, '') + '](' + data.url + ')',
+          insert: model.marker ? '![' + file.name.replace(/[\[\]\r\n]/g, '') + '](' + data.url + ')' : '<img src="'+esc(data.url)+'" alt="'+esc(file.name)+'">',
         },
       });
       announce(data.deduplicated ? '已插入已有图片' : '图片转传成功并已插入');
@@ -1156,6 +1304,12 @@ function enhanceEditorControls() {
     option.textContent = labels[value] || value;
   }
   document.querySelector('#title').maxLength = 400;
+  if (editorKind === 'page') {
+    const label = document.createElement('label');
+    label.innerHTML = '页面排序（管理列表）<input id="page-order" type="number" min="0" max="2147483647" step="1" value="' + Number(current.row.order || 0) + '"/><small>数字较小的在前；固定站点导航仍由前端配置。</small>';
+    document.querySelector('.advanced').prepend(label);
+    label.querySelector('input').addEventListener('input', () => markDirty('order'));
+  }
   const dates = document.createElement('div');
   dates.className = 'options';
   dates.innerHTML = ['created', 'modified']
@@ -1185,39 +1339,73 @@ function enhanceEditorControls() {
     for (const id of ['save', 'publish', 'delete'])
       document.querySelector('#' + id).disabled = true;
 }
-async function refreshArticleList() {
-  const rows = await api(editorListApi),
-    node = document.querySelector('.sidebar ol');
+function updateBulkSelection() {
+  const count=document.querySelector('#content-selected-count'),button=document.querySelector('#content-bulk-apply');
+  if(!count||!button)return;count.textContent='已选择 '+selectedContents.size+' 条（最多100条）';button.disabled=!listReady||!selectedContents.size;
+  const boxes=[...document.querySelectorAll('[data-select-cid]:not(:disabled)')],all=document.querySelector('#content-select-all');
+  if(all){all.checked=boxes.length>0&&boxes.every(box=>box.checked);all.indeterminate=boxes.some(box=>box.checked)&&!all.checked;}
+}
+function bindBulkControls() {
+  on('#content-select-all','change',event=>{
+    const checked=event.target.checked;
+    for(const box of document.querySelectorAll('[data-select-cid]:not(:disabled)')){box.checked=checked;box.dispatchEvent(new Event('change'));}
+  });
+  on('#content-bulk-apply','click',async()=>{
+    if(!listReady||!selectedContents.size)return;
+    if(savingPromise)throw new Error('正在保存，请稍候操作');
+    const items=[...selectedContents.values()],active=items.some(item=>Number(item.cid)===Number(current?.row.cid));
+    if(active&&!mayDiscard())return;
+    const action=document.querySelector('#content-bulk-action').value,
+      label=action==='delete'?'删除所选内容':'将所选内容标记为'+contentLabel(action);
+    if(!confirm('确认'+label+'（'+items.length+'条）？任一版本冲突会取消整批；状态操作保留访问密码。'))return;
+    const button=document.querySelector('#content-bulk-apply');button.disabled=true;
+    try{
+      await api('content/bulk',{kind:editorKind,action:action==='delete'?'delete':'status',...(action==='delete'?{}:{status:action}),items:items.map(item=>({cid:item.cid,expectedRevision:item.revision}))});
+      selectedContents.clear();
+      if(active){dirty=false;if(action==='delete'){view?.destroy();view=undefined;articlePreview?.dispose();editorPresentation?.dispose();current=undefined;await editor();}else await openDocument(await api('content/get?cid='+current.row.cid),await api('metas/list'));}
+      await refreshArticleList();announce('批量操作已保存；公开变化按原发布队列处理');
+    }finally{updateBulkSelection();}
+  });
+  updateBulkSelection();
+}
+
+async function refreshArticleList({ append = false } = {}) {
+  const node = document.querySelector('.sidebar ol');
   if (!node) return;
-  node.innerHTML = rows
-    .map(
-      (r) =>
-        '<li><button data-cid="' +
-        r.cid +
-        '">' +
-        esc(r.title || '无题') +
-        '<small>' +
-        esc(contentLabel(r.type)) +
-        ' · ' +
-        esc(contentLabel(effectiveStatus(r))) +
-        ' · #' +
-        r.cid +
-        '</small></button></li>',
-    )
-    .join('');
-  node.querySelectorAll('[data-cid]').forEach((button) =>
-    button.addEventListener('click', async () => {
-      try {
-        if (!mayDiscard()) return;
-        await openDocument(
-          await api('content/get?cid=' + button.dataset.cid),
-          await api('metas/list'),
-        );
-      } catch (e) {
-        announce(e.message);
-      }
-    }),
-  );
+  listRequest?.abort();
+  const generation = ++listGeneration, request = listRequest = new AbortController(),
+    button = document.querySelector('#content-more'), status = document.querySelector('#content-list-status'),
+    query = new URLSearchParams({ kind: editorKind, sort: editorKind === 'page' ? 'order' : 'modified', limit: String(listPageSize), ...listFilters });
+  if (append && listCursor) for (const [key, value] of Object.entries(listCursor)) query.set(key, String(value));
+  button.disabled = true;listReady=false;updateBulkSelection();
+  status.textContent = '正在读取…';
+  try {
+    const rows = await api('content/list?' + query, undefined, { signal: request.signal });
+    if (generation !== listGeneration || !node.isConnected) return;
+    if (!append) {node.innerHTML = '';selectedContents.clear();}
+    const existing = new Set([...node.querySelectorAll('[data-cid]')].map(n => n.dataset.cid));
+    for (const row of rows) {
+      if (existing.has(String(row.cid))) continue;
+      const item = document.createElement('li'), entry = document.createElement('button');
+      entry.dataset.cid = row.cid;
+      entry.innerHTML = esc(row.title || '无题') + '<small>' + esc(contentLabel(row.type)) + ' · ' + esc(effectiveStatus(row)==='publish' && Number(row.created)>Date.now()/1000 ? '定时待发布' : contentLabel(effectiveStatus(row))) + ' · #' + row.cid + (Number(row.workingDraftRevision)>0 ? ' · 有修改草稿' + (String(row.workingDraftBaseRevision)!==String(row.revision) ? '（基于旧版本）' : '') : '') + '</small>' + (Number(row.workingDraftRevision)>0 ? '<small>修改草稿：' + esc(row.workingDraftTitle || '无题') + '</small>' : '');
+      entry.addEventListener('click', async () => {
+        try { if (mayDiscard()) {const data=await api((listFilters.status==='draft'&&Number(row.workingDraftRevision)>0?'content/working-draft':'content/get')+'?cid='+row.cid);if(!data)throw new Error('修改草稿已变化，请重新筛选');await openDocument(data,await api('metas/list'));} }
+        catch (error) { announce(error.message); }
+      });
+      const selection=document.createElement('input');selection.type='checkbox';selection.dataset.selectCid=row.cid;selection.setAttribute('aria-label','选择 '+(row.title||'无题'));
+      selection.disabled=Number(row.parent||0)!==0;selection.checked=selectedContents.has(String(row.cid));
+      selection.addEventListener('change',()=>{if(selection.checked){if(selectedContents.size>=100&&!selectedContents.has(String(row.cid))){selection.checked=false;announce('每次最多选择100条');}else selectedContents.set(String(row.cid),row);}else selectedContents.delete(String(row.cid));updateBulkSelection();});
+      item.className='content-row';item.append(selection,entry); node.append(item);
+    }
+    listReady=true;updateBulkSelection();
+    const last = rows.at(-1);
+    listCursor = last ? editorKind === 'page' ? { afterOrder: last.sortOrder, afterCid: last.cid } : { beforeModified: last.modified, beforeCid: last.cid } : null;
+    button.hidden = rows.length < listPageSize;
+    status.textContent = node.children.length ? '已显示 ' + node.children.length + ' 条' : '没有符合条件的内容';
+  } catch (error) {
+    if (generation === listGeneration && error.name !== 'AbortError') { status.textContent = '读取失败，请重新筛选或重试'; throw error; }
+  } finally { if (generation === listGeneration) button.disabled = false; }
 }
 
 function createLocalRender() {

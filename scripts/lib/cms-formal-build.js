@@ -35,12 +35,12 @@ export async function formalBuild(repo, output, input) {
   const snapshot = validateSnapshot(structuredClone(input.snapshot)),
     cid = Number(input.cid),
     candidate = snapshot.contents.find((r) => Number(r.cid) === cid);
-  const workingDraft = candidate?.type === 'post_draft' && Number(candidate.parent || 0) === 0;
+  const workingDraft = ['post_draft','page_draft'].includes(candidate?.type) && Number(candidate.parent || 0) === 0;
   if (!candidate || (!['post', 'page'].includes(candidate.type) && !workingDraft))
     throw new Error('preview candidate not found');
   // Only this saved draft is projected as a visible candidate in a private,
   // isolated workspace. SQL and production route maps are never changed.
-  if (workingDraft) candidate.type = 'post';
+  if (workingDraft) candidate.type = candidate.type === 'page_draft' ? 'page' : 'post';
   if (!Number(candidate.created) || Number(candidate.created) > snapshot.snapshotEpoch) candidate.created = snapshot.snapshotEpoch;
   candidate.status = 'publish';
   candidate.password = null;
