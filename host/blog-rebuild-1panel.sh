@@ -29,6 +29,7 @@ ENQUEUE_CDN="${ENQUEUE_CDN:-1}"
 SKIP_SWITCH="${SKIP_SWITCH:-0}"
 PROGRESS_JS="$COMPOSE_DIR/scripts/rebuild-progress.js"
 PROGRESS_PHASE="queued"
+offbox_runtime_ready=0
 PHASE_FILE="$RUNTIME/progress.phase"
 RETRY_FILE="$RUNTIME/retry-count"
 MAX_RETRIES="${ANDY_BLOG_REBUILD_MAX_RETRIES:-3}"
@@ -81,6 +82,10 @@ offbox_prepare_ssh() {
     printf '  ServerAliveCountMax 20\n'
     printf '  TCPKeepAlive yes\n'
     printf '  IPQoS throughput\n'
+    # Share the authenticated connection across this rebuild's ssh, scp and rsync.
+    printf '  ControlMaster auto\n'
+    printf '  ControlPath %%d/.ssh/andy-build-%s-%%C\n' "$$"
+    printf '  ControlPersist 30s\n'
     if [[ -n "${OFFBOX_SSH_JUMP:-}" ]]; then
       [[ -n "${OFFBOX_SSH_JUMP_KEY:-}" && -f "${OFFBOX_SSH_JUMP_KEY}" ]] || {
         echo "offbox jump ssh key missing" >&2
@@ -104,18 +109,15 @@ offbox_prepare_ssh() {
 }
 
 offbox_ssh() {
-  offbox_prepare_ssh
   ssh -F "$OFFBOX_SSH_CFG" offbox-builder "$@"
 }
 
 offbox_scp() {
-  offbox_prepare_ssh
   scp -F "$OFFBOX_SSH_CFG" "$@"
 }
 
 offbox_rsync() {
-  offbox_prepare_ssh
-  rsync -az --partial --timeout=180 -e "ssh -F ${OFFBOX_SSH_CFG}" "$@"
+  rsync -a -e "ssh -F ${OFFBOX_SSH_CFG}" "$@"
 }
 
 assert_safe_tar_archive() {
@@ -141,11 +143,13 @@ progress_push() {
   declare -F offbox_ssh >/dev/null || return 0
   local root="${OFFBOX_ROOT:-/opt/andy-blog-offbox}"
   [[ -f "$RUNTIME/progress.json" ]] || return 0
-  offbox_prepare_ssh || return 0
-  # Best-effort status mirror only; never block the rebuild on a slow builder link.
-  if ! timeout 25 ssh -F "$OFFBOX_SSH_CFG" offbox-builder "umask 027; mkdir -p '$root/runtime'"; then
-    echo "warning: offbox progress push failed" >&2
-    return 0
+  # The normal off-box path has already prepared the config and runtime directory.
+  if (( ! offbox_runtime_ready )); then
+    offbox_prepare_ssh || return 0
+    if ! timeout 25 ssh -F "$OFFBOX_SSH_CFG" offbox-builder "umask 027; mkdir -p '$root/runtime'"; then
+      echo "warning: offbox progress push failed" >&2
+      return 0
+    fi
   fi
   local scp_files=("$RUNTIME/progress.json")
   if [[ -f "$RUNTIME/progress.log" ]]; then
@@ -276,10 +280,11 @@ build_via_offbox() {
   test -f "$COMPOSE_DIR/scripts/export-content-snapshot.js" || { echo "export-typecho-snapshot.js missing from control tree" >&2; exit 65; }
   offbox_prepare_ssh || exit $?
 
-  if ! offbox_ssh 'printf offbox-ok'; then
+  if ! offbox_ssh "umask 027; mkdir -p '$OFFBOX_ROOT/in' '$OFFBOX_ROOT/out' '$OFFBOX_ROOT/runtime' '$OFFBOX_ROOT/www/releases' '$OFFBOX_ROOT/state'"; then
     echo "offbox builder unreachable; set ANDY_BLOG_BUILDER=vps-overlay to use in-VPS docker (RAM risk)" >&2
     exit 69
   fi
+  offbox_runtime_ready=1
 
   # Seed tombstones from live nginx so deleted moments do not shrink query maps.
   if [[ -f "$COMPOSE_DIR/scripts/preserve-live-moment-routes.js" ]]; then
@@ -304,8 +309,7 @@ build_via_offbox() {
   chmod 0600 "$SNAPSHOT_JSON"
 
   progress_phase sync
-  RSYNC_RSH="ssh -F ${OFFBOX_SSH_CFG}"
-  rsync -az --delete -e "$RSYNC_RSH" \
+  offbox_rsync -z --delete \
     --exclude node_modules \
     --exclude dist \
     --exclude .git \
@@ -319,9 +323,8 @@ build_via_offbox() {
     --exclude astro/public/beoe \
     "$COMPOSE_DIR/" "offbox-builder:$OFFBOX_WORK/"
 
-  offbox_ssh "umask 027; mkdir -p '$OFFBOX_ROOT/in' '$OFFBOX_ROOT/out' '$OFFBOX_ROOT/runtime' '$OFFBOX_ROOT/www/releases' '$OFFBOX_ROOT/state'"
-  offbox_scp "$SNAPSHOT_JSON" "offbox-builder:$OFFBOX_ROOT/in/snapshot.json"
-  offbox_ssh "chmod 0600 '$OFFBOX_ROOT/in/snapshot.json'"
+  # Preserve the private snapshot mode set before upload.
+  offbox_scp -p "$SNAPSHOT_JSON" "offbox-builder:$OFFBOX_ROOT/in/snapshot.json"
   rm -f "$SNAPSHOT_JSON"
 
   LOCAL_TAR="$RUNTIME/offbox-release.tar.gz"
@@ -359,7 +362,7 @@ build_via_offbox() {
   progress_push
 
   # Large release tarball: rsync survives flaky HK links better than scp.
-  offbox_rsync "offbox-builder:$OFFBOX_ROOT/out/release.tar.gz" "$LOCAL_TAR"
+  offbox_rsync --partial --timeout=180 "offbox-builder:$OFFBOX_ROOT/out/release.tar.gz" "$LOCAL_TAR"
   test -s "$LOCAL_TAR"
   offbox_ssh "rm -f '$OFFBOX_ROOT/in/snapshot.json' '$OFFBOX_ROOT/out/release.tar.gz'"
 
