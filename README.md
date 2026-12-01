@@ -40,7 +40,7 @@ Design / verification docs: `docs/i18n-plan-v2-2026-09-26.md` (P0–P5), `docs/i
 
 CMS is the production authoring system since 2026-10-13; the stopped Typecho installation is retained for recovery. The CMS has separate post, moment and standalone-page editors, a port of the Joe toolbar, browser live preview, draft autosave and 12-hour admin sessions. About/Friends use dedicated forms backed by CMS fields, with shared zh/en page data initialized from the live site.
 
-Implementation commit `30ecaf2` is committed locally and deployed (not pushed), including private modification drafts, HTML/history editing, media reuse, and scheduled publication. See [current status](./docs/cms/status.md) for the dated deployment versions and remaining P5 observation/recovery checks, [CMS documentation](./docs/cms/README.md) for usage and operations, and the [v2 design](./docs/cms/design-v2-2026-10-10.md) for the original design baseline. Build snapshots and full private migration packages remain distinct.
+Implementation commit `30ecaf2` is deployed and available on the GitHub branch `codex/cms-v2-implementation`, including private modification drafts, HTML/history editing, media reuse, and scheduled publication. See [current status](./docs/cms/status.md) for the dated deployment versions and remaining P5 observation/recovery checks, [CMS documentation](./docs/cms/README.md) for usage and operations, and the [v2 design](./docs/cms/design-v2-2026-10-10.md) for the original design baseline. Build snapshots and full private migration packages remain distinct.
 
 ### Architecture
 
@@ -108,6 +108,8 @@ Run checks relevant to the changed behavior. SQL tests are not a safe blanket ch
 
 ### Release & ops
 
+See the [deployment inventory and build entry points](./docs/cms/deployment-sources.md) for the CMS image, production build, static release, preview and independently installed status UI.
+
 - Trigger: authenticated CMS save → durable publish outbox → signed request → rebuild-api queue; translation approvals retain their separate outbox
 - Build: VPS exports an explicitly selected CMS snapshot → rsync control tree to off-box → Astro / Playwright build → pull `release.tar.gz` back with rsync (scp progress mirror is best-effort + timed out so it cannot stall publish)
 - Off-box speed: keep `astro/.cache/img-dims.json` and `beoe-cache.json` across builds (only wipe `astro/node_modules/.astro`); Mermaid uses a durable Beoe Map cache so unchanged fences skip Playwright; `render-gate` / `rss-gate` / `stage4-gate` run in parallel; phase logs include `PROGRESS_TIMING <phase> <Ns>`
@@ -123,7 +125,7 @@ Production credentials stay in host env / secret files — **never** commit them
 2026-08-26 audit: [`audit/2026-08-26/`](./audit/2026-08-26/) (frontend re-review [`audit/2026-08-26-2/`](./audit/2026-08-26-2/)). Landed items include:
 
 - www HSTS / CSP / nosniff / frame deny and related response headers
-- status UI fail-closed + login rate limit
+- status UI fail-closed authentication and login rate limiting in the repository implementation (see the deployment inventory for the installed version)
 - tar path validation, Markdown sanitization, shortcode protocol limits, SSH without hardcoded defaults
 
 Remaining Medium / Low findings and remediations follow the audit reports.
@@ -157,7 +159,7 @@ Remaining Medium / Low findings and remediations follow the audit reports.
 
 2026-10-13 起生产写作与审批已切到自研 CMS，旧 Typecho 停止保留。文章、闲话、独立页分别管理；Joe 工具栏与插入弹窗、浏览器实时预览、草稿自动保存、已发布手动保存、12 小时登录及关于/友链专用编辑已上线。公开文章不要求访问密码，正文与摘要不设最低字数。
 
-实现提交 `30ecaf2` 已本地提交并上线，未推送；包括私有修改草稿、HTML/历史草稿编辑、媒体复用和到期自动发布。最近核验的镜像、release、CDN及尚未完成的观察/恢复事项集中见[当前状态](./docs/cms/status.md)，使用方式见[CMS 文档](./docs/cms/README.md)。[方案 v2](./docs/cms/design-v2-2026-10-10.md)与[执行计划](./docs/cms/agent-plan-v2-2026-10-10.md)保留为设计基线，不能把 P4 切换完成等同于 P5 观察结束。
+生产实现 `30ecaf2` 已保存在 GitHub 的 `codex/cms-v2-implementation` 分支；包括私有修改草稿、HTML/历史草稿编辑、媒体复用和到期自动发布。最近核验的镜像、release、CDN及尚未完成的观察/恢复事项集中见[当前状态](./docs/cms/status.md)，使用方式见[CMS 文档](./docs/cms/README.md)。[方案 v2](./docs/cms/design-v2-2026-10-10.md)与[执行计划](./docs/cms/agent-plan-v2-2026-10-10.md)保留为设计基线，不能把 P4 切换完成等同于 P5 观察结束。
 
 ### 架构
 
@@ -188,6 +190,8 @@ CMS 启动、认证、数据库角色和测试注意事项见[本地运行手册
 
 ### 发布与运维
 
+[部署来源与构建入口](./docs/cms/deployment-sources.md)列出本地预览、仓库综合检查、正式发布的区别，以及各部署对象核验的版本和摘要。
+
 - 触发：CMS 认证保存 → 持久化通用发布队列 → 签名 → rebuild-api 入队；译文审批保留独立发布队列
 - 构建：VPS 按 `CONTENT_SOURCE=cms` 导出私有 CMS 快照 → rsync 控制树到 off-box → Astro / Playwright → rsync 拉回 `release.tar.gz`（进度镜像推送为 best-effort，带超时，避免拖死发布）
 - Off-box 加速：跨构建保留 `astro/.cache/img-dims.json` 与 `beoe-cache.json`（只清 `astro/node_modules/.astro`）；Mermaid 用持久 Beoe Map 缓存，未改 fence 跳过 Playwright；`render-gate` / `rss-gate` / `stage4-gate` 并行；阶段日志带 `PROGRESS_TIMING <phase> <Ns>`
@@ -200,7 +204,7 @@ CMS 启动、认证、数据库角色和测试注意事项见[本地运行手册
 
 ### 安全
 
-审计见 [`audit/2026-08-26/`](./audit/2026-08-26/)（前端复审 [`audit/2026-08-26-2/`](./audit/2026-08-26-2/)）。已落地包括 www 安全响应头、status UI fail-closed + 登录限速、tar 路径校验、Markdown 消毒、短代码协议限制、SSH 去硬编码默认。剩余 Medium / Low 与革新项仍以审计报告为准。
+审计见 [`audit/2026-08-26/`](./audit/2026-08-26/)（前端复审 [`audit/2026-08-26-2/`](./audit/2026-08-26-2/)）。已落地包括 www 安全响应头、仓库状态页实现的 fail-closed 认证与登录限速（运行版本见部署来源记录）、tar 路径校验、Markdown 消毒、短代码协议限制、SSH 去硬编码默认。剩余 Medium / Low 与革新项仍以审计报告为准。
 
 ### 规则
 

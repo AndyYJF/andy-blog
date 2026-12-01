@@ -4,6 +4,8 @@ x-cms-image: &cms-image
   build:
     context: .
     dockerfile: docker/cms/Dockerfile
+    args:
+      SOURCE_REVISION: ${CMS_SOURCE_REVISION:-unknown}
   image: andy-blog-cms:${CMS_IMAGE_TAG:?set immutable source revision}
 x-cms-db: &cms-db
   CMS_DB_HOST: ${CMS_DB_HOST:?set isolated CMS DB host}

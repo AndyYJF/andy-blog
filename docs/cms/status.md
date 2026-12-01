@@ -1,6 +1,6 @@
 # CMS 当前状态
 
-文档更新及生产核验：2026-10-19。实现提交：`30ecaf2fee92a973f1647df09a65a8269da54e5f`，分支 `codex/cms-v2-implementation`；已本地提交并部署，未推送。下列镜像、来源和 release 分别核验，后续维护前仍须读取实际环境。部署证据见[本次上线记录](deployment-2026-10-19.md)。
+文档更新及生产核验：2026-10-19。实现提交：`30ecaf2fee92a973f1647df09a65a8269da54e5f`，分支 `codex/cms-v2-implementation`；已上线，现保存在 GitHub 同名分支。2026-12-01 的运行对象核对、构建入口及来源记录方式见[部署来源与构建入口](deployment-sources.md)。下列镜像、来源和 release 分别核验，后续维护前仍须读取实际环境。部署证据见[本次上线记录](deployment-2026-10-19.md)。
 
 ## 本次补齐已上线
 

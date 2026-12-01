@@ -78,7 +78,7 @@ node scripts/generate-nginx.js --status "$REDIRECT_STATUS"
 node scripts/generate-comment-policy.js --mode "$COMMENT_WRITE_MODE" --out .cache/comment-policy.json
 node scripts/generate-comment-policy.js --mode enabled --out .cache/comment-policy.staging.json
 node scripts/generate-cdn-purge-plan.js --release-id "$RELEASE_ID" --out .cache/cdn-purge-plan.json
-node scripts/finalize-manifest.js \
+node scripts/finalize-manifest.js --record-source \
   --release-id "$RELEASE_ID" \
   --redirect-status "$REDIRECT_STATUS" \
   --comment-write-mode "$COMMENT_WRITE_MODE"

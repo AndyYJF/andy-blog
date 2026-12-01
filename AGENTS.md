@@ -8,7 +8,7 @@
 
 2026-10-13 起编辑在自研 CMS（cms.andy-y.cn），访客读 Astro 7 静态页。生产明确使用 `CONTENT_SOURCE=cms`，数据在独立 `andy_cms` 的 Typecho 兼容表；旧 Typecho 1.2.1 已停止，保留作为回迁目标。Astro 仓库里的 Markdown 是同步产物，下一次带 CMS 快照的 `scripts/sync-typecho.js` 会重写。改正文、标题、缩略图、分类、评论或订阅设置，去 CMS；不要手改 `astro/src/content/**/*.md` 当作正式发布。
 
-构建默认在 off-box，不在网站 VPS 上跑 Playwright。发布是蓝绿：校验 `checksums.sha256` 后原子切换 `current` / `previous`。边缘是 1Panel 上的 OpenResty。CDN 是阿里云加 Cloudflare。评论是 Waline，经 www 反代。搜索是 Pagefind，构建参数 `--force-language zh`。
+构建默认在 off-box，不在网站 VPS 上跑 Playwright。发布是蓝绿：校验 `checksums.sha256` 后原子切换 `current` / `previous`。边缘是 1Panel 上的 OpenResty。CDN 是阿里云加 Cloudflare。评论是 Waline，经 www 反代。搜索由 Pagefind 分开生成中文与 `/en/` 英文索引。
 
 Node 要求 `>= 22.12`。根目录 `package.json` 管同步、门禁、nginx、CDN。`astro/package.json` 管站点构建。
 
@@ -122,7 +122,7 @@ export PLAYWRIGHT_BROWSERS_PATH="$(cygpath -m "$LOCALAPPDATA")/ms-playwright"
 npm --prefix astro run dev
 ```
 
-`astro` 的 build 会跑 Playwright（Mermaid）、把 beoe 拷进 dist、再跑 `pagefind --site dist --force-language zh`。没设 `PLAYWRIGHT_BROWSERS_PATH` 时，Mermaid 可能静默丢掉正文。
+`astro` 的 build 会跑 Playwright（Mermaid）、把 beoe 拷进 dist、再用 `scripts/build-pagefind.mjs` 生成中英文索引。没设 `PLAYWRIGHT_BROWSERS_PATH` 时，Mermaid 可能静默丢掉正文。
 
 根目录 `npm run build` 会先跑一组测试，再 `sync`（必须有 `SNAPSHOT_EPOCH`）、生成遗留映射和 nginx 302、然后 Astro build，最后跑 render、rss、stage4、stage6、stage7、stage8 门禁。没有快照或数据库时不要跑这条，改跑 `npm --prefix astro run build` 加你碰到的单测。
 
@@ -131,6 +131,8 @@ npm --prefix astro run dev
 常用单测：`node --test scripts/llms.test.js`、`npm run cdn:purge:test`、`npm run cdn:aliyun:test`。改了对应脚本再跑，不要为了保险把全部 stage 门禁空跑一遍。
 
 ## 生产发布
+
+前端预览、仓库综合检查和正式发布的入口及部署对象记录见[部署来源与构建入口](docs/cms/deployment-sources.md)。常规生产构建使用 `scripts/build-release.sh`，继承现行重定向与评论状态。
 
 控制树：`/var/www/andy-blog`。这里不是 git 仓库。站点根：`/opt/1panel/www/sites/www.andy-y.cn/deploy`，`current` 和 `previous` 是指向 `releases/<id>` 的符号链接。
 

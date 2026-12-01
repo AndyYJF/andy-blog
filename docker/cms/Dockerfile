@@ -15,6 +15,8 @@ COPY cms/bin ./cms/bin
 COPY cms/astro.config.mjs ./cms/astro.config.mjs
 RUN CMS_ORIGIN=https://cms.invalid npm --prefix cms run build
 ENV NODE_ENV=production CMS_REPOSITORY_ROOT=/app HOST=0.0.0.0 PORT=4317
+ARG SOURCE_REVISION=unknown
+LABEL org.opencontainers.image.revision=$SOURCE_REVISION
 USER node
 EXPOSE 4317
 CMD ["node", "cms/dist/server/entry.mjs"]
