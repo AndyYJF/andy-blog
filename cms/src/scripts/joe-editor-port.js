@@ -78,7 +78,7 @@ export function mountJoeEditor({ parent, editor, readOnly, sourceFormat='markdow
       else if(type==='mermaid'){action._replaceSelection(cm,'\n```mermaid\ngraph LR\n A[开始] --> B[完成]\n```\n');cm.focus();}
     }catch(error){onError(error.message);}
   };
-  toolbar.addEventListener('mousedown',event=>{if(!event.target.closest('.cm-tools__dropdown'))event.preventDefault();});
+  toolbar.addEventListener('mousedown',event=>{if(!event.target.closest('.cm-tools__dropdown, .joe-tool-toggle'))event.preventDefault();});
   for(const tool of tools){
     if(tool.type==='title'&&sourceFormat!=='html'){
       action.handleTitle(editor(),tool);
@@ -93,6 +93,49 @@ export function mountJoeEditor({ parent, editor, readOnly, sourceFormat='markdow
     button.addEventListener('click',()=>execute(tool.type,button));toolbar.append(button);
   }
   for(const [type,label,icon] of [['math','插入公式','math'],['mermaid','Mermaid图表','mermaid']]){const button=document.createElement('button');button.type='button';button.className='cm-tools-item joe-extension';button.dataset.joeTool=type;button.setAttribute('aria-label',label);button.title=label;button.disabled=readOnly||!allowed.has(type);button.innerHTML=`<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">${markdownIcons[icon]}</svg>`;button.addEventListener('click',()=>execute(type,button));toolbar.append(button);}
+  const mobile = matchMedia('(max-width: 800px)');
+  const originalTools = [...toolbar.children];
+  const commonTypes = sourceFormat === 'html'
+    ? ['undo', 'redo', 'html', 'time', 'preview']
+    : ['undo', 'redo', 'bold', 'link', 'image'];
+  const commonTools = originalTools.filter(node => commonTypes.includes(node.dataset.joeTool));
+  const secondaryTools = originalTools.filter(node => !commonTools.includes(node));
+  const extra = document.createElement('div');
+  extra.id = 'joe-extra-tools';
+  extra.className = 'joe-extra-tools';
+  const toggle = document.createElement('button');
+  toggle.type = 'button';
+  toggle.className = 'joe-tool-toggle';
+  toggle.setAttribute('aria-controls', extra.id);
+
+  function showExtra(expanded) {
+    if (!expanded && extra.contains(document.activeElement)) toggle.focus();
+    extra.hidden = !expanded;
+    toggle.setAttribute('aria-expanded', String(expanded));
+    toggle.textContent = expanded ? '收起工具' : '更多工具';
+  }
+  function arrangeToolbar() {
+    const focused = toolbar.contains(document.activeElement) ? document.activeElement : null;
+    if (mobile.matches) {
+      extra.replaceChildren(...secondaryTools);
+      toolbar.replaceChildren(...commonTools, toggle, extra);
+      showExtra(false);
+      if (focused) (extra.contains(focused) ? toggle : focused).focus();
+    } else {
+      toolbar.replaceChildren(...originalTools);
+      if (focused) (focused === toggle ? commonTools.find(button => !button.disabled) : focused)?.focus();
+    }
+  }
+  toggle.addEventListener('click', () => showExtra(extra.hidden));
+  extra.addEventListener('keydown', event => {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      showExtra(false);
+    }
+  });
+  arrangeToolbar();
+  mobile.addEventListener('change', arrangeToolbar);
+  cleanup.push(() => mobile.removeEventListener('change', arrangeToolbar));
   const resize=document.createElement('div');resize.className='joe-resize';resize.setAttribute('role','separator');resize.setAttribute('aria-label','调整编辑与预览宽度');resize.setAttribute('aria-orientation','vertical');resize.tabIndex=0;split.insertBefore(resize,split.querySelector('iframe'));
   const adjust=(value)=>{const width=Math.max(25,Math.min(75,value));parent.style.setProperty('--joe-preview-width',width+'%');resize.setAttribute('aria-valuenow',String(Math.round(width)));editor().requestMeasure();};
   resize.addEventListener('pointerdown',event=>{if(event.button!==0)return;event.preventDefault();resize.setPointerCapture(event.pointerId);const move=e=>{const box=split.getBoundingClientRect();adjust((box.right-e.clientX)/box.width*100);};const stop=()=>{resize.removeEventListener('pointermove',move);resize.removeEventListener('pointerup',stop);resize.removeEventListener('pointercancel',stop);};resize.addEventListener('pointermove',move);resize.addEventListener('pointerup',stop);resize.addEventListener('pointercancel',stop);});

@@ -249,7 +249,38 @@ async function renderEditorList() {
   joeEditor?.dispose();
   joeEditor = undefined;
   const metas = await api('metas/list');
-  app.innerHTML = `<div class="workspace"><div class="document-nav"><div class="toolbar"><button id="new" class="primary">新建${editorLabel}</button><button id="metas">分类/标签</button></div><details class="sidebar"><summary>选择${editorLabel}</summary><div class="content-picker"><form id="content-filter" class="content-filter"><label>标题关键词 / CID<input id="content-query" type="search" maxlength="200" value="${esc(listFilters.q)}"/></label><label>状态<select id="content-status"><option value="">全部状态</option>${['draft','publish','private','waiting','hidden'].map(s => `<option value="${s}" ${listFilters.status === s ? 'selected' : ''}>${esc(contentLabel(s))}</option>`).join('')}</select></label><label>分类<select id="content-category"><option value="">全部分类</option>${metas.filter(m => m.type === 'category').map(m => `<option value="${m.mid}" ${listFilters.category === String(m.mid) ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}</select></label><div class="toolbar"><button>筛选</button><button type="button" id="content-reset">清除筛选</button></div></form><p id="content-list-status" role="status"></p><div class="content-bulk-controls"><label><input type="checkbox" id="content-select-all"/> 全选已加载内容</label><small>修改草稿须在编辑页单独发布；批量状态只作用于原稿。</small><span id="content-selected-count"></span><select id="content-bulk-action" aria-label="批量操作"><option value="delete">删除</option><option value="publish">标记发布（保留密码）</option><option value="private">标记私密</option><option value="waiting">标记待审核</option><option value="hidden">标记隐藏</option></select><button type="button" id="content-bulk-apply" disabled>应用到选中项</button></div><ol></ol><button id="content-more" type="button" hidden>加载更多</button></div></details></div><section class="editor-panel" id="document"><h1>${editorKind === 'page' ? '管理独立页' : '开始写作'}</h1><p>选择${editorLabel}，或新建草稿。</p></section></div>`;
+  app.innerHTML = `<div class="workspace">
+    <div class="document-nav">
+      <div class="management-heading">
+        <h1>${editorLabel}管理</h1>
+        <div class="toolbar"><button id="metas">分类与标签</button><button id="new" class="primary">新建${editorLabel}</button></div>
+      </div>
+      <details class="sidebar" open>
+        <summary>${editorLabel}列表</summary>
+        <div class="content-picker">
+          <form id="content-filter" class="content-filter">
+            <label>搜索${editorLabel}<input id="content-query" type="search" maxlength="200" placeholder="输入标题或 CID" value="${esc(listFilters.q)}"/></label>
+            <label>状态<select id="content-status"><option value="">全部状态</option>${['draft','publish','private','waiting','hidden'].map(s => `<option value="${s}" ${listFilters.status === s ? 'selected' : ''}>${esc(contentLabel(s))}</option>`).join('')}</select></label>
+            <label>分类<select id="content-category"><option value="">全部分类</option>${metas.filter(m => m.type === 'category').map(m => `<option value="${m.mid}" ${listFilters.category === String(m.mid) ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}</select></label>
+            <div class="toolbar"><button>筛选</button><button type="button" id="content-reset">清除筛选</button></div>
+          </form>
+          <div class="selection-heading">
+            <label><input type="checkbox" id="content-select-all"/> 全选已加载内容</label>
+            <p id="content-list-status" role="status"></p>
+          </div>
+          <div class="content-bulk-controls" hidden>
+            <span id="content-selected-count" role="status"></span>
+            <select id="content-bulk-action" aria-label="批量操作"><option value="">选择批量操作</option><option value="publish">标记发布（保留密码）</option><option value="private">标记私密</option><option value="waiting">标记待审核</option><option value="hidden">标记隐藏</option><option value="delete">删除</option></select>
+            <button type="button" id="content-bulk-apply" disabled>应用到选中项</button>
+            <small>批量状态只作用于原稿。修改草稿须单独发布。</small>
+          </div>
+          <ol aria-label="${editorLabel}列表"></ol>
+          <button id="content-more" type="button" hidden>加载更多</button>
+        </div>
+      </details>
+    </div>
+    <section class="editor-panel" id="document" tabindex="-1"></section>
+  </div>`;
   on('#new', 'click', async () => {
     if (!mayDiscard()) return;
     const latestMetas = await api('metas/list'),
@@ -275,6 +306,7 @@ async function renderEditorList() {
         },
         latestMetas,
       );
+    document.querySelector('#document').focus();
     if (editorKind === 'page') announce('独立页保存后取得 CID；发布前需登记既有路由表');
   });
   on('#metas', 'click', async () => metaDialog(await api('metas/list')));
@@ -325,6 +357,7 @@ async function openDocument(data, metas) {
   managedEditor?.dispose();
   managedEditor = undefined;
   document.querySelector('.sidebar')?.removeAttribute('open');
+  document.querySelector('.workspace')?.classList.add('document-active');
   clearTimeout(autosaveTimer);
   joeEditor?.dispose();
   joeEditor = undefined;
@@ -407,11 +440,8 @@ async function openDocument(data, metas) {
   ])
     on(`#${id}`, 'input', () => {
       markDirty(id);
-      if (id === 'title') {
-        document.querySelector('#editing-heading').textContent =
-          '编辑 ' + document.querySelector('#title').value;
-        queuePreview();
-      }
+      if (id === 'title') queuePreview();
+      if (id === 'status') updateWritingActions();
     });
   for (const [id, sep] of [
     ['normalize-lf', '\n'],
@@ -476,6 +506,7 @@ async function openDocument(data, metas) {
   addMediaLibraryControl();
   addFormalControl();
   enhanceEditorControls();
+  updateWritingActions();
   editorPresentation = mountEditorPresentation({
     card: document.querySelector('.editor-card'),
     source: document.querySelector('#code'),
@@ -514,8 +545,7 @@ async function openDocument(data, metas) {
 async function workingDraftControls(metas) {
   document.querySelector('#working-draft-controls')?.remove();
   const editing = current.workingDraft, docEpoch = documentEpoch;
-  document.querySelector('#save').textContent = editing ? '保存修改草稿' : '保存';
-  document.querySelector('#publish').textContent = editing ? '发布修改草稿' : '发布';
+  updateWritingActions();
   document.querySelector('#status').disabled = !!editing;
   for (const id of ['translations', 'history', 'delete']) document.querySelector('#' + id).disabled = !current.row.cid || !!editing;
   document.querySelector('#save').disabled = !!current.readOnly || !!editing?.stale;
@@ -528,7 +558,8 @@ async function workingDraftControls(metas) {
   box.innerHTML = editing
     ? '<p role="status">正在编辑修改草稿 · 基于公开版本 ' + esc(editing.baseRevision) + (editing.stale ? '；线上内容已变化，请先导出保留草稿，再对照新版本处理。' : '；保存与自动保存均不会更新线上，点击「发布修改草稿」后才提交公开变更。') + '</p><div class="toolbar"><button id="view-published">查看线上版本</button><button id="discard-working-draft" class="danger">丢弃修改草稿</button></div>'
     : '<p>已发布内容可以另存修改草稿，线上版本保持原样。</p><div class="toolbar"><button id="save-working-draft" ' + (draft ? 'disabled' : '') + '>另存修改草稿</button>' + (draft ? '<button id="continue-working-draft">继续修改草稿</button>' : '') + '</div>';
-  document.querySelector('#document').prepend(box);
+  if (editing) document.querySelector('.document-status').after(box);
+  else document.querySelector('#editor-options').append(box);
   on('#save-working-draft', 'click', () => save('working-draft'));
   on('#continue-working-draft', 'click', async () => {
     if (!mayDiscard()) return;
@@ -547,7 +578,7 @@ async function workingDraftControls(metas) {
     await openDocument(await api('content/get?cid=' + current.row.cid), metas);
     announce('修改草稿已丢弃，线上内容未变');
   });
-  if (editing) document.querySelector('#editor-subtitle').textContent = '当前编辑的是未发布的修改草稿';
+
 }
 
 async function legacyDraftControls(metas) {
@@ -579,20 +610,36 @@ function autosaveEligible() {
     (current.workingDraft ? !current.workingDraft.stale : effectiveStatus(current.row) === 'draft' && document.querySelector('#status')?.value === 'draft')
   );
 }
-function updateAutosaveStatus(message) {
+function updateWritingActions() {
+  const saveButton = document.querySelector('#save'),
+    publishButton = document.querySelector('#publish'),
+    status = document.querySelector('#status').value,
+    editing = !!current.workingDraft,
+    date = document.querySelector('#created')?.value,
+    scheduled = date && new Date(date).getTime() > Date.now();
+  const publishText = scheduled ? '定时发布' : '发布';
+  publishButton.textContent = publishText + (editing ? '修改草稿' : editorLabel);
+  // Normal save already publishes when the author selected the published state.
+  publishButton.hidden = !editing && status === 'publish';
+  saveButton.textContent = editing ? '保存修改草稿'
+    : status === 'draft' ? '保存草稿'
+    : status === 'publish' ? (isPublished(current.row) ? '更新' : publishText) + editorLabel
+    : '保存更改';
+  saveButton.classList.toggle('primary', publishButton.hidden);
+  publishButton.classList.toggle('primary', !publishButton.hidden);
+  document.querySelector('#editing-heading').textContent =
+    (current.row.cid ? '编辑' : '撰写') + editorLabel;
+  document.querySelector('#editor-subtitle').textContent = current.readOnly ? '历史草稿 · 只读'
+    : editing ? '修改草稿'
+    : isPublished(current.row) && Number(current.row.created) * 1000 > Date.now() ? '定时待发布'
+    : contentLabel(effectiveStatus(current.row));
+}
+function updateAutosaveStatus(message, state = 'neutral') {
   const node = document.querySelector('#autosave-status');
   if (!node) return;
-  const text =
-    message || (autosaveEligible() ? '草稿自动保存 · 停止输入3秒后保存' : '此稿件手动保存');
-  node.dataset.state = /暂停|失败/.test(text)
-    ? 'error'
-    : /正在/.test(text)
-      ? 'saving'
-      : /已.*保存/.test(text)
-        ? 'saved'
-        : /等待/.test(text)
-          ? 'pending'
-          : 'neutral';
+  const text = message || (current.readOnly ? '只读' : dirty ? '有未保存的更改'
+    : autosaveEligible() ? '自动保存已开启' : '手动保存');
+  node.dataset.state = !message && dirty ? 'pending' : state;
   if (node.textContent !== text) node.textContent = text;
 }
 function markDirty(key) {
@@ -600,7 +647,6 @@ function markDirty(key) {
   editEpoch++;
   dirty = true;
   if (!autosaveBlocked) autosavePaused = false;
-  document.querySelector('#save-status').textContent = '未保存';
   scheduleAutosave();
 }
 function scheduleAutosave() {
@@ -609,14 +655,14 @@ function scheduleAutosave() {
     if (!autosavePaused) updateAutosaveStatus();
     return;
   }
-  updateAutosaveStatus('草稿自动保存 · 等待输入结束');
+  updateAutosaveStatus('等待自动保存…', 'pending');
   autosaveTimer = setTimeout(async () => {
     try {
       await save(undefined, { automatic: true });
     } catch (error) {
       autosavePaused = true;
       autosaveBlocked = [401, 409, 503].includes(error.status);
-      updateAutosaveStatus('自动保存暂停：' + error.message + '；当前输入已保留');
+      updateAutosaveStatus('自动保存暂停：' + error.message + '；当前输入已保留', 'error');
     }
   }, 3000);
 }
@@ -642,7 +688,7 @@ async function save(status, { automatic = false } = {}) {
     autosavePaused = true;
     autosaveBlocked = [401, 409, 503].includes(error.status);
     clearTimeout(autosaveTimer);
-    updateAutosaveStatus('保存暂停：' + error.message + '；当前输入已保留');
+    updateAutosaveStatus('保存暂停：' + error.message + '；当前输入已保留', 'error');
     throw error;
   } finally {
     savingPromise = undefined;
@@ -653,7 +699,7 @@ async function saveCurrent(status, { automatic }) {
   const savedEpoch = editEpoch,
     docEpoch = documentEpoch,
     savedNormalize = normalizeTo;
-  updateAutosaveStatus(automatic ? '草稿自动保存 · 保存中' : '保存中');
+  updateAutosaveStatus(automatic ? '正在自动保存…' : '正在保存…', 'saving');
   const raw = serializeEditor(model, view.state.doc.toString(), { normalizeTo }),
     patch = {},
     fields = JSON.parse(document.querySelector('#fields').value);
@@ -709,11 +755,9 @@ async function saveCurrent(status, { automatic }) {
   if (editEpoch === savedEpoch) {
     dirty = false;
     touched.clear();
-    document.querySelector('#status').value = result.row.status;
+    document.querySelector('#status').value = effectiveStatus(result.row);
   } else dirty = true;
-  document.querySelector('#save-status').textContent = dirty
-    ? '未保存'
-    : `#${result.row.cid} · 版本 ${result.revision}`;
+  document.querySelector('#save-status').textContent = `#${result.row.cid} · 版本 ${result.revision}`;
   document.querySelector('#newline-warning').hidden = !model.mixed;
   for (const key of ['created', 'modified']) {
     const input = document.querySelector('#' + key);
@@ -721,14 +765,14 @@ async function saveCurrent(status, { automatic }) {
       input.value = localDateValue(result.row[key]);
   }
   document.querySelector('#slug').readOnly = isPublished(result.row);
-  document.querySelector('#editor-subtitle').textContent =
-    effectiveStatus(result.row) === 'draft' ? '当前正在编辑的是未发布的草稿' : '当前稿件需手动保存';
+  updateWritingActions();
   for (const id of ['translations', 'history', 'delete', 'formal-preview']) {
     const node = document.querySelector('#' + id);
     if (node) node.disabled = false;
   }
   const savedAt = new Date().toLocaleTimeString();
-  updateAutosaveStatus(automatic ? `草稿已自动保存 · ${savedAt}` : '已保存 · ' + savedAt);
+  if (dirty) updateAutosaveStatus();
+  else updateAutosaveStatus((result.publishQueued ? '已保存 · 发布已入队' : automatic ? '已自动保存' : '已保存') + ' · ' + savedAt, 'saved');
   await refreshArticleList();
   await refreshPublish();
   await workingDraftControls(await api('metas/list'));
@@ -1331,6 +1375,7 @@ function enhanceEditorControls() {
   for (const key of ['created', 'modified'])
     on('#' + key, 'input', () => {
       markDirty(key);
+      if (key === 'created') updateWritingActions();
     });
   const moment = current.fields.some(
     (f) => f.name === 'content_kind' && String(f.str_value).trim() === 'moment',
@@ -1340,12 +1385,22 @@ function enhanceEditorControls() {
       document.querySelector('#' + id).disabled = true;
 }
 function updateBulkSelection() {
-  const count=document.querySelector('#content-selected-count'),button=document.querySelector('#content-bulk-apply');
-  if(!count||!button)return;count.textContent='已选择 '+selectedContents.size+' 条（最多100条）';button.disabled=!listReady||!selectedContents.size;
-  const boxes=[...document.querySelectorAll('[data-select-cid]:not(:disabled)')],all=document.querySelector('#content-select-all');
-  if(all){all.checked=boxes.length>0&&boxes.every(box=>box.checked);all.indeterminate=boxes.some(box=>box.checked)&&!all.checked;}
+  const count = document.querySelector('#content-selected-count');
+  if (!count) return;
+  const action = document.querySelector('#content-bulk-action');
+  const size = selectedContents.size;
+  document.querySelector('.content-bulk-controls').hidden = !size;
+  if (!size) action.value = '';
+  count.textContent = '已选 ' + size + ' 条';
+  document.querySelector('#content-bulk-apply').disabled = !listReady || !size || !action.value;
+  const boxes = [...document.querySelectorAll('[data-select-cid]:not(:disabled)')];
+  const all = document.querySelector('#content-select-all');
+  all.checked = boxes.length > 0 && boxes.every(box => box.checked);
+  all.indeterminate = !all.checked && boxes.some(box => box.checked);
+  all.disabled = !listReady || !boxes.length;
 }
 function bindBulkControls() {
+  on('#content-bulk-action', 'change', updateBulkSelection);
   on('#content-select-all','change',event=>{
     const checked=event.target.checked;
     for(const box of document.querySelectorAll('[data-select-cid]:not(:disabled)')){box.checked=checked;box.dispatchEvent(new Event('change'));}
@@ -1388,10 +1443,24 @@ async function refreshArticleList({ append = false } = {}) {
       if (existing.has(String(row.cid))) continue;
       const item = document.createElement('li'), entry = document.createElement('button');
       entry.dataset.cid = row.cid;
-      entry.innerHTML = esc(row.title || '无题') + '<small>' + esc(contentLabel(row.type)) + ' · ' + esc(effectiveStatus(row)==='publish' && Number(row.created)>Date.now()/1000 ? '定时待发布' : contentLabel(effectiveStatus(row))) + ' · #' + row.cid + (Number(row.workingDraftRevision)>0 ? ' · 有修改草稿' + (String(row.workingDraftBaseRevision)!==String(row.revision) ? '（基于旧版本）' : '') : '') + '</small>' + (Number(row.workingDraftRevision)>0 ? '<small>修改草稿：' + esc(row.workingDraftTitle || '无题') + '</small>' : '');
+      const state = effectiveStatus(row);
+      const scheduled = state === 'publish' && Number(row.created) > Date.now() / 1000;
+      const draft = Number(row.workingDraftRevision) > 0;
+      const outdated = draft && String(row.workingDraftBaseRevision) !== String(row.revision);
+      const modified = localDateValue(row.modified).replace('T', ' ');
+      entry.innerHTML = `<span class="row-title"><strong>${esc(row.title || '无题')}</strong>
+        <small>#${esc(row.cid)}${draft ? ' · 修改草稿' + (outdated ? '（基于旧版本）' : '') + '：' + esc(row.workingDraftTitle || '无题') : ''}</small></span>
+        <span class="row-state" data-state="${esc(scheduled ? 'scheduled' : state)}">${esc(scheduled ? '定时待发布' : contentLabel(state))}</span>
+        <small class="row-modified">${modified ? '修改于 ' + esc(modified) : ''}</small>`;
       entry.addEventListener('click', async () => {
-        try { if (mayDiscard()) {const data=await api((listFilters.status==='draft'&&Number(row.workingDraftRevision)>0?'content/working-draft':'content/get')+'?cid='+row.cid);if(!data)throw new Error('修改草稿已变化，请重新筛选');await openDocument(data,await api('metas/list'));} }
-        catch (error) { announce(error.message); }
+        try {
+          if (!mayDiscard()) return;
+          const endpoint = listFilters.status === 'draft' && draft ? 'content/working-draft' : 'content/get';
+          const data = await api(endpoint + '?cid=' + row.cid);
+          if (!data) throw new Error('修改草稿已变化，请重新筛选');
+          await openDocument(data, await api('metas/list'));
+          document.querySelector('#document').focus();
+        } catch (error) { announce(error.message); }
       });
       const selection=document.createElement('input');selection.type='checkbox';selection.dataset.selectCid=row.cid;selection.setAttribute('aria-label','选择 '+(row.title||'无题'));
       selection.disabled=Number(row.parent||0)!==0;selection.checked=selectedContents.has(String(row.cid));
@@ -1418,19 +1487,15 @@ function arrangeJoeLayout(data, metas) {
   const doc = document.querySelector('#document'),
     heading = document.createElement('h1');
   heading.id = 'editing-heading';
-  heading.textContent = '编辑 ' + (data.row.title || '新草稿');
+  heading.textContent = (data.row.cid ? '编辑' : '撰写') + editorLabel;
   const subtitle = document.createElement('p');
   subtitle.className = 'editor-subtitle';
   subtitle.id = 'editor-subtitle';
-  subtitle.textContent =
-    effectiveStatus(data.row) === 'draft' ? '当前正在编辑的是未发布的草稿' : '当前稿件需手动保存';
+  subtitle.textContent = contentLabel(effectiveStatus(data.row));
   doc.prepend(heading, subtitle);
   const saveState = document.createElement('div');
   saveState.className = 'document-status';
-  saveState.append(
-    document.querySelector('#autosave-status'),
-    document.querySelector('#save-status'),
-  );
+  saveState.append(document.querySelector('#save-status'));
   subtitle.replaceWith(saveState);
   saveState.prepend(subtitle);
   const meta = doc.querySelector('.editor-meta'),
@@ -1449,6 +1514,7 @@ function arrangeJoeLayout(data, metas) {
   card.className = 'editor-card';
   card.append(previewBar, split);
   title.className = 'title-field';
+  title.querySelector('input').placeholder = '输入' + editorLabel + '标题';
   writing.append(title, card);
   slug.firstChild.textContent = '公开路径（首次发布）';
   document.querySelector('#slug').readOnly = isPublished(data.row);
@@ -1461,19 +1527,23 @@ function arrangeJoeLayout(data, metas) {
     }),
   );
   options.append(status);
-  layout.append(writing, options);
+  const settings = document.createElement('details');
+  settings.className = 'writing-settings';
+  settings.open = !matchMedia('(max-width:800px)').matches;
+  const summary = document.createElement('summary');
+  summary.textContent = '发布设置';
+  settings.append(summary, options);
+  layout.append(writing, settings);
   meta.replaceWith(layout);
   actions.classList.add('editor-actions');
-  actions.append(
-    Object.assign(document.createElement('small'), {
-      className: 'save-shortcut',
-      textContent: 'Ctrl / ⌘ + S 保存',
-    }),
-  );
+  actions.classList.add('writing-actions');
+  actions.prepend(document.querySelector('#autosave-status'));
+  document.querySelector('#save').title = '保存（Ctrl / ⌘ + S）';
+  document.querySelector('.advanced .toolbar').append(document.querySelector('#delete'));
   doc.append(actions);
   const taxonomy = document.createElement('div');
   taxonomy.className = 'editor-taxonomy';
-  options.append(taxonomy, slug);
+  options.append(taxonomy, slug, document.querySelector('#translations'));
   refreshJoeMetaControls(metas);
 }
 

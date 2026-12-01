@@ -1,0 +1,117 @@
+/* Article and standalone-page writers share the same controls. */
+.writing-settings {
+  min-width: 0;
+  align-self: start;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+}
+
+.writing-settings > summary {
+  padding: 14px 18px;
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.writing-settings[open] > summary {
+  border-bottom: 1px solid var(--line);
+}
+
+.writing-settings > .editor-options {
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+}
+
+.writing-settings #translations {
+  justify-self: start;
+}
+
+#document > .document-status {
+  justify-content: flex-start;
+  gap: 10px;
+}
+
+#document .editor-subtitle {
+  width: auto;
+  color: var(--accent);
+  font-weight: 650;
+}
+
+#document .document-status #save-status {
+  margin-left: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.writing-actions #autosave-status {
+  flex: 1 1 12rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.writing-actions #autosave-status[data-state='saved'] {
+  color: var(--accent);
+}
+
+.writing-actions #autosave-status[data-state='error'] {
+  color: #a3333f;
+}
+
+@media (max-width: 800px) {
+  .writing-actions {
+    bottom: max(8px, env(safe-area-inset-bottom));
+    flex-wrap: wrap;
+  }
+
+  .writing-actions button,
+  .writing-settings > summary {
+    min-height: 44px;
+  }
+}
+
+@media (max-width: 500px) {
+  .writing-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4px 10px;
+    padding: 6px 10px 8px;
+  }
+
+  .writing-actions #autosave-status,
+  .writing-actions #save:has(+ #publish[hidden]) {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 800px) {
+  .joe-editor .joe-tools {
+    grid-template-columns: repeat(5, minmax(0, 42px)) minmax(0, 1fr);
+    align-items: center;
+  }
+
+  .joe-editor .joe-tools > .cm-tools-item,
+  .joe-editor .joe-tool-toggle {
+    min-height: 40px;
+  }
+
+  .joe-editor .joe-tool-toggle {
+    justify-self: end;
+    padding: 4px 8px;
+    background: transparent;
+    border-color: #505967;
+    color: #d1d6de;
+    font-size: 13px;
+    white-space: nowrap;
+  }
+
+  .joe-editor .joe-extra-tools:not([hidden]) {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(34px, 1fr));
+    gap: 3px;
+    border-top: 1px solid #414854;
+    padding-top: 5px;
+  }
+}
