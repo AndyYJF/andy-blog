@@ -11,7 +11,7 @@ CMS 的英文译文入口是 `/translations/`。列表区分待校对、翻译�
 
 ### 离机构建源码
 
-在已提交的源码上生成 `git archive --format=tar -o source.tar HEAD`，记录 `git rev-parse HEAD` 和 `sha256sum source.tar`。把归档和 `host/stage-offbox-source.py` 送到离机构建机，执行：
+在已提交的源码上生成 `git -c core.autocrlf=false archive --format=tar -o source.tar HEAD`，记录 `git rev-parse HEAD` 和 `sha256sum source.tar`。把归档和 `host/stage-offbox-source.py` 送到离机构建机，执行：
 
 ```sh
 python3 stage-offbox-source.py <完整提交SHA> <归档SHA256> source.tar

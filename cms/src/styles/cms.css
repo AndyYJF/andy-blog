@@ -575,6 +575,10 @@ summary {
   display: grid;
   gap: 18px;
 }
+.settings #password-form { display: grid; gap: 12px; max-width: 28rem; }
+#password-form button { justify-self: start; }
+.password-status { margin: 0; overflow-wrap: anywhere; }
+.password-status:empty { display: none; }
 .auth input {
   width: 100%;
 }

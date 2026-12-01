@@ -29,7 +29,7 @@ try {
   await conn.query('DELETE FROM cms_auth_credentials');
   await conn.query('DELETE FROM cms_recovery_codes');
   await conn.query(
-    'UPDATE cms_auth_account SET initialized=0,bootstrap_hash=?,bootstrap_expires=?,totp_encrypted=NULL,totp_last_step=NULL WHERE id=1',
+    'UPDATE cms_auth_account SET initialized=0,password_hash=NULL,bootstrap_hash=?,bootstrap_expires=?,totp_encrypted=NULL,totp_last_step=NULL WHERE id=1',
     [tokenHash(token), unixNow() + 900],
   );
   await conn.query(

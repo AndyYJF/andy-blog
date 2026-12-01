@@ -16,14 +16,10 @@ export function securityConfig(env = process.env) {
       !(url.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(url.hostname)))
   )
     throw new Error('CMS_ORIGIN must be an HTTPS origin (localhost HTTP allowed)');
-  const rpID = env.CMS_RP_ID || url.hostname;
-  if (rpID !== url.hostname) throw new Error('CMS_RP_ID must equal the dedicated CMS hostname');
   return {
     origin: raw,
-    rpID,
     secure: url.protocol === 'https:',
     sessionName: url.protocol === 'https:' ? '__Host-cms_session' : 'cms_session',
-    flowName: url.protocol === 'https:' ? '__Host-cms_flow' : 'cms_flow',
   };
 }
 export function requireOrigin(request) {
@@ -99,7 +95,7 @@ export async function sessionFor(conn, cookies, { scope = 'admin', recent = fals
     throw new HttpError(401, '会话已过期');
   if (scope && session.scope !== scope) throw new HttpError(403, '恢复会话仅允许重绑凭据');
   if (recent && Number(session.reauth_at) + 300 <= now)
-    throw new HttpError(403, '请重新验证 passkey');
+    throw new HttpError(403, '请再次验证身份');
   if (session.scope === 'admin')
     await conn.query(
       'UPDATE cms_sessions SET expires_at=LEAST(absolute_expires,?) WHERE session_hash=?',
@@ -127,89 +123,6 @@ export function setSessionCookie(cookies, token) {
     maxAge: ADMIN_SESSION_SECONDS,
   });
 }
-export function setFlowCookie(cookies, token) {
-  const cfg = securityConfig();
-  cookies.set(cfg.flowName, token, {
-    path: '/',
-    secure: cfg.secure,
-    httpOnly: true,
-    sameSite: 'strict',
-    maxAge: 300,
-  });
-}
 export function clearSessionCookie(cookies) {
   cookies.delete(securityConfig().sessionName, { path: '/' });
-}
-function encryptionKey() {
-  const key = Buffer.from(process.env.CMS_TOTP_KEY || '', 'base64');
-  if (key.length !== 32) throw new Error('CMS_TOTP_KEY must be independent 32-byte base64 key');
-  return key;
-}
-export function encryptSecret(secret) {
-  const iv = crypto.randomBytes(12),
-    cipher = crypto.createCipheriv('aes-256-gcm', encryptionKey(), iv);
-  return Buffer.concat([
-    iv,
-    cipher.update(secret, 'utf8'),
-    cipher.final(),
-    cipher.getAuthTag(),
-  ]).toString('base64');
-}
-export function decryptSecret(value) {
-  const raw = Buffer.from(value, 'base64');
-  if (raw.length < 29) throw new Error('invalid encrypted secret');
-  const cipher = crypto.createDecipheriv('aes-256-gcm', encryptionKey(), raw.subarray(0, 12));
-  cipher.setAuthTag(raw.subarray(-16));
-  return Buffer.concat([cipher.update(raw.subarray(12, -16)), cipher.final()]).toString('utf8');
-}
-const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
-export function newTotpSecret() {
-  const bytes = crypto.randomBytes(20);
-  let bits = 0,
-    value = 0,
-    out = '';
-  for (const byte of bytes) {
-    value = (value << 8) | byte;
-    bits += 8;
-    while (bits >= 5) {
-      bits -= 5;
-      out += alphabet[(value >>> bits) & 31];
-    }
-  }
-  if (bits) out += alphabet[(value << (5 - bits)) & 31];
-  return out;
-}
-function base32(secret) {
-  let bits = 0,
-    value = 0,
-    out = [];
-  for (const char of secret) {
-    const n = alphabet.indexOf(char);
-    if (n < 0) throw new Error('invalid TOTP secret');
-    value = (value << 5) | n;
-    bits += 5;
-    if (bits >= 8) {
-      bits -= 8;
-      out.push((value >>> bits) & 255);
-    }
-  }
-  return Buffer.from(out);
-}
-export function totpCode(secret, step) {
-  const count = Buffer.alloc(8);
-  count.writeBigUInt64BE(BigInt(step));
-  const hmac = crypto.createHmac('sha1', base32(secret)).update(count).digest(),
-    offset = hmac[19] & 15;
-  return String((hmac.readUInt32BE(offset) & 0x7fffffff) % 1000000).padStart(6, '0');
-}
-export function matchingTotpStep(secret, code, lastStep, now = unixNow()) {
-  if (typeof code !== 'string' || !/^\d{6}$/.test(code)) throw new HttpError(403, '恢复材料无效');
-  const step = Math.floor(now / 30);
-  for (const s of [step - 1, step, step + 1])
-    if (
-      s > Number(lastStep ?? -1) &&
-      crypto.timingSafeEqual(Buffer.from(totpCode(secret, s)), Buffer.from(code))
-    )
-      return s;
-  throw new HttpError(403, '恢复材料无效或已使用');
 }

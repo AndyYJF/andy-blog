@@ -12,7 +12,6 @@ import {
   sessionFor,
   requireCsrf,
   setSessionCookie,
-  setFlowCookie,
   clearSessionCookie,
   securityConfig,
   rateLimit,
@@ -55,9 +54,11 @@ export async function ALL(ctx) {
     uploadLease = false;
   try {
     if (!post && request.method !== 'GET') throw new HttpError(405, '仅支持 GET/POST');
+    if (key?.startsWith('auth/') && !['auth/login','auth/bootstrap','auth/password/change',
+      'auth/session','auth/logout','auth/security-events'].includes(key))
+      throw new HttpError(404, '接口不存在');
     const reads = new Set([
       'auth/session',
-      'auth/credentials',
       'auth/security-events',
       'content/list',
       'moment/list',
@@ -76,42 +77,21 @@ export async function ALL(ctx) {
     if (reads.has(key) ? post : !post)
       throw new HttpError(405, reads.has(key) ? '需要 GET' : '需要 POST');
     if (post) requireOrigin(request);
-    const url = new URL(request.url),
-      cfg = securityConfig(),
-      flowToken = ctx.cookies.get(cfg.flowName)?.value;
+    const url = new URL(request.url), cfg = securityConfig();
     if (post && key?.startsWith('auth/'))
       await rateLimit(db, `auth:${ctx.clientAddress || 'local'}`, { max: 40, window: 300 });
-    const anonymous = new Set([
-      'auth/login/options',
-      'auth/login/verify',
-      'auth/bootstrap/options',
-      'auth/bootstrap/verify',
-      'auth/recover',
-    ]);
+    const anonymous = new Set(['auth/login','auth/bootstrap']);
     if (post && anonymous.has(key))
-      await rateLimit(db, `auth-account:${key}`, {
-        max: key === 'auth/recover' ? 6 : 30,
-        window: 300,
-      });
+      await rateLimit(db, 'auth-account:' + key, { max: 10, window: 300 });
     conn = await db.getConnection();
     let session;
     if (key === 'auth/session') {
       if (post) throw new HttpError(405, '需要 GET');
-      session = await sessionFor(conn, ctx.cookies, { scope: null });
+      session = await sessionFor(conn, ctx.cookies);
       return json({ ok: true, data: { scope: session.scope, csrf: session.csrf_token } });
     }
     if (!anonymous.has(key)) {
-      session = await sessionFor(conn, ctx.cookies, {
-        scope: key?.startsWith('auth/rebind/') ? 'rebind' : 'admin',
-        recent: [
-          'auth/add/options',
-          'auth/add/verify',
-          'auth/credential/delete',
-          'auth/totp/options',
-          'auth/totp/verify',
-          'auth/recovery-codes',
-        ].includes(key),
-      });
+      session = await sessionFor(conn, ctx.cookies);
       if (post) requireCsrf(request, session);
     } else if (!post) throw new HttpError(405, '需要 POST');
     // Return the connection before any transaction helper takes another one.
@@ -129,43 +109,16 @@ export async function ALL(ctx) {
         )
       : {};
     let result;
-    if (key === 'auth/login/options' || key === 'auth/reauth/options')
-      result = await auth.beginAuthentication(db, { session });
-    else if (key === 'auth/login/verify' || key === 'auth/reauth/verify')
-      result = await auth.finishAuthentication(db, { flowToken, response: body.response, session });
-    else if (/^auth\/(bootstrap|add|rebind)\/options$/.test(key))
-      result = await auth.beginRegistration(db, {
-        kind: key.split('/')[1],
-        bootstrapToken: body.token,
-        label: body.label,
-        session,
-      });
-    else if (/^auth\/(bootstrap|add|rebind)\/verify$/.test(key))
-      result = await auth.finishRegistration(db, {
-        kind: key.split('/')[1],
-        flowToken,
-        response: body.response,
-        session,
-      });
-    else if (key === 'auth/recover') result = await auth.recoverSession(db, body);
-    else if (key === 'auth/credential/delete')
-      result = await auth.deleteCredential(db, body.id, session);
-    else if (key === 'auth/totp/options') result = await auth.beginTotp(db, session);
-    else if (key === 'auth/totp/verify')
-      result = await auth.finishTotp(db, { ...body, flowToken, session });
-    else if (key === 'auth/recovery-codes') result = await auth.newRecoveryCodes(db);
+    if (key === 'auth/login') result = await auth.login(db, body);
+    else if (key === 'auth/bootstrap') result = await auth.bootstrapPassword(db, body);
+    else if (key === 'auth/password/change') result = await auth.changePassword(db, session, body);
     else if (key === 'auth/logout') {
       await db.query('DELETE FROM cms_sessions WHERE session_hash=?', [session.session_hash]);
       clearSessionCookie(ctx.cookies);
       result = { loggedOut: true };
-    } else if (key === 'auth/credentials' && !post) {
-      const [rows] = await db.query(
-        'SELECT credential_id,label,device_type,backed_up,created_at FROM cms_auth_credentials',
-      );
-      result = rows;
     } else if (key === 'auth/security-events' && !post) {
       const [rows] = await db.query(
-        "SELECT action,created_at FROM cms_audit_log WHERE action IN ('recovery-session-created','passkey-rebind','offline-owner-recovery','passkey-delete','totp-enabled','recovery-codes-rotated') ORDER BY audit_id DESC LIMIT 20",
+        "SELECT action,created_at FROM cms_audit_log WHERE action IN ('password-bootstrap','password-migration','password-change','offline-owner-recovery') ORDER BY audit_id DESC LIMIT 20",
       );
       result = rows;
     } else if (key === 'content/list' && !post) {
@@ -248,10 +201,6 @@ export async function ALL(ctx) {
       const [scheduled] = await db.query('SELECT s.cid,s.due_at,c.title FROM cms_publication_schedule s JOIN cms_contents c ON c.cid=s.cid ORDER BY s.due_at,s.cid LIMIT 50');
       result = { events: rows, scheduled, statusUrl: process.env.CMS_BUILD_STATUS_URL || null };
     } else throw new HttpError(404, '接口不存在');
-    if (result?.flow) {
-      setFlowCookie(ctx.cookies, result.flow);
-      delete result.flow;
-    }
     if (result?.token) {
       setSessionCookie(ctx.cookies, result.token);
       delete result.token;

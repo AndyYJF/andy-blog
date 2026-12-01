@@ -22,10 +22,8 @@ Node >=22.12；本次实测 Node24.16.0、MySQL8.4.11、CMS Astro7.3.8。访客�
 | --- | --- |
 | `CMS_DB_HOST/PORT/USER/PASSWORD/NAME` | 应用 DML 账号；不授予 DDL |
 | `CMS_ORIGIN` | 独立 HTTPS origin；本机允许 http://localhost:4317 |
-| `CMS_RP_ID` | 与 origin 的 hostname 完全一致 |
 | `CMS_REPOSITORY_ROOT` | 完整源码绝对目录 |
 | `CMS_COMPAT_AUTHOR_ID` | 新文章对应的原 Typecho 作者 UID；必须先确认该 UID 在回迁目标可用，旧行不改作者 |
-| `CMS_TOTP_KEY` | 独立随机32字节的 base64 加密密钥，单独私有备份 |
 | `CMS_BUILD_STATUS_URL` | 现有构建状态 UI；202 只表示入队 |
 
 DDL 使用独立临时账号运行 `cms/bin/migrate.mjs`，要求 `CMS_MIGRATION_ALLOW_DB` 与配置数据库名称精确相同。应用默认处于 maintenance。`cms/bin/set-mode.mjs --target-db NAME --mode authoring` 只接受已完成的冻结包导入，且先提升 CID/MID 保留身份下界；首次空库 localhost 原型可额外指定 `--empty-local-library`。`--mode maintenance` 会等待当前内容事务的 runtime 锁释放再冻结写入，不自动停止独立 worker。
@@ -34,13 +32,11 @@ DDL 使用独立临时账号运行 `cms/bin/migrate.mjs`，要求 `CMS_MIGRATION
 
 ## 首次管理员与恢复
 
-匿名空库不能注册。离线运行 `cms/bin/bootstrap-admin.mjs`，要求精确 `CMS_BOOTSTRAP_ALLOW_DB` 和新的私有绝对文件 `CMS_BOOTSTRAP_OUTPUT`。文件内链接15分钟有效，fragment 不进入服务器请求/Referer，浏览器读入后立即清除地址栏 fragment。首个 passkey 验证后清除 bootstrap hash。
+管理员在 `/login/` 输入密码即可登录。账号设置页支持凭当前密码设置新密码，成功后撤销旧会话。密码长度为 8 至 128 个 Unicode 字符，数据库存储带独立随机盐的 scrypt 哈希。登录会话有效期为 12 小时，HTTPS 使用 Secure、HttpOnly、SameSite=Strict Cookie。写请求校验 Origin，已登录的写操作另行校验 CSRF。登录失败受账号和客户端限速。
 
-添加/撤销凭据及启用 TOTP/重生成恢复码需要5分钟内的 passkey 再认证。最后一个凭据不可删除。TOTP secret 由 AES-256-GCM 加密；恢复码仅存随机材料的 SHA-256，显示一次。恢复必须同时提供 TOTP 和未使用恢复码；只发十分钟 rebind 会话，不能读写内容。重绑完成撤销旧凭据和全部旧会话，再创建新 admin 会话。账户页持续展示恢复/凭据安全记录；外部通知通道尚未配置和验证。
+首次初始化时，离线运行 `cms/bin/bootstrap-admin.mjs`，设置精确的 `CMS_BOOTSTRAP_ALLOW_DB` 和新的私有绝对文件 `CMS_BOOTSTRAP_OUTPUT`。在浏览器打开文件中的一次性链接，15 分钟内设置密码。已有旧版管理员升级时先应用数据库迁移，再设置 `CMS_PASSWORD_MIGRATION_DB`，通过私有标准输入把初始密码传给 `node cms/bin/migrate-password.mjs`。该命令只接受尚无密码的已有管理员，并撤销其旧会话。
 
-彻底丢失材料只能离线恢复：先私有备份，然后使用 `cms/bin/recover-admin.mjs --target-db NAME --backup-confirmed --revoke-old-materials` 和新的 `CMS_BOOTSTRAP_OUTPUT`。该命令撤销旧凭据、会话、TOTP 与恢复码，重新生成短期初始化链接；没有公开 reset 接口。
-
-cookie 为 HttpOnly、SameSite=Strict，HTTPS 使用 Secure 与 __Host- 前缀。admin 登录会话有效12小时，空闲也不会在30分钟退出；Cookie与后端到期时间一致，最长从登录开始计12小时。passkey凭据本身不设此到期时间；敏感凭据操作仍需5分钟内重新验证，恢复重绑会话仍为10分钟；变更请求检查固定 Origin 和 CSRF。匿名认证与恢复有持久化限速，account 维度不会因伪造代理 IP 绕过；部署代理须覆盖客户端转发头。
+忘记密码时先私有备份，再运行 `cms/bin/recover-admin.mjs --target-db NAME --backup-confirmed --revoke-old-materials`，用新的 `CMS_BOOTSTRAP_OUTPUT` 接收一次性链接。该操作使旧密码和旧会话失效。
 
 ## 保存与预览
 
@@ -96,9 +92,9 @@ Lsky adapter 的当前协议是 Bearer + multipart file，响应 status=true/dat
 
 ## 接口与命令
 
-GET：auth/session、auth/credentials、auth/security-events、content/list/get/revisions、metas/list、translation/get、publish/status、preview/formal/status。
+GET：auth/session、auth/security-events、content/list/get/revisions、metas/list、translation/get、publish/status、preview/formal/status。
 
-POST：auth/{bootstrap,login,reauth,add,rebind}/{options,verify}、auth/recover/logout/totp/{options,verify}/recovery-codes/credential/delete；content/save/delete/restore、metas/save/delete、translation/save/approve/state/retry、preview、preview/formal/request、media/upload、publish/retry。`content/list?kind=post|page|all` 在 LIMIT 200 之前按类型筛选，省略 kind 保留兼容混合列表；文章和独立页入口分别请求 post/page。可通过已知 CID 的 get 读取历史记录。草稿已支持自动保存；闲话已有独立手机适配面板；未来日期公开稿已支持由现有消费者到期入队重建（已上线）。GET `moment/list` 支持搜索和游标分页、`moment/get` 读取单条；POST `moment/save`、`moment/delete` 使用相同认证、CSRF、CAS 与修订机制。闲话沿用 `content_kind=moment`、`moment_images` / `moment_topics` JSON、Markdown 标记、最多九张图片和正文首行标题；支持图片链接、现有图床上传、评论开关、草稿自动保存、公开手动保存、撤回和删除入队。新稿 clientToken 防重复创建，未知字段保留。
+POST：auth/login、auth/logout、auth/bootstrap、auth/password/change；content/save/delete/restore、metas/save/delete、translation/save/approve/state/retry、preview、preview/formal/request、media/upload、publish/retry。`content/list?kind=post|page|all` 在 LIMIT 200 之前按类型筛选，省略 kind 保留兼容混合列表；文章和独立页入口分别请求 post/page。可通过已知 CID 的 get 读取历史记录。草稿已支持自动保存；闲话已有独立手机适配面板；未来日期公开稿已支持由现有消费者到期入队重建（已上线）。GET `moment/list` 支持搜索和游标分页、`moment/get` 读取单条；POST `moment/save`、`moment/delete` 使用相同认证、CSRF、CAS 与修订机制。闲话沿用 `content_kind=moment`、`moment_images` / `moment_topics` JSON、Markdown 标记、最多九张图片和正文首行标题；支持图片链接、现有图床上传、评论开关、草稿自动保存、公开手动保存、撤回和删除入队。新稿 clientToken 防重复创建，未知字段保留。
 
 仓库提供完整脚本：normalize-legacy-snapshot、validate-snapshot、validate-migration-package、compare-snapshots、compare-migration-state、compare-dist、export-content-snapshot、export-typecho-migration、import-typecho-to-cms、export-cms-migration、restore-cms-to-typecho、shadow-cms-build、quiesce-cms-builds、resume-cms-builds。
 

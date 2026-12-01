@@ -30,7 +30,6 @@ const joeHighlight = HighlightStyle.define([
   { tag: tags.contentSeparator, color: '#a7b2c4' },
   { tag: tags.invalid, color: '#f87171' },
 ]);
-import { startRegistration, startAuthentication } from '@simplewebauthn/browser';
 import { editorModel, serializeEditor } from '../lib/editor-model.js';
 import { createLivePreview } from './live-preview.js';
 import { createBrowserRenderer } from './browser-renderer.js';
@@ -122,104 +121,92 @@ function on(selector, event, fn) {
     }
   });
 }
-async function passkey(kind, extra = {}) {
-  const options = await api(`auth/${kind}/options`, extra),
-    response = ['login', 'reauth'].includes(kind)
-      ? await startAuthentication({ optionsJSON: options.options })
-      : await startRegistration({ optionsJSON: options.options });
-  const result = await api(`auth/${kind}/verify`, { response });
-  if (result.csrf) csrf = result.csrf;
-  return result;
+const workspacePaths = new Set(['/', '/translations/', '/pages/', '/moments/', '/settings/']);
+
+function loginDestination() {
+  const next = new URLSearchParams(location.search).get('next');
+  return workspacePaths.has(next) ? next : '/';
 }
-function login() {
-  app.innerHTML = `<section class="auth"><h1>回到写作</h1><p>使用已登记的 passkey 登录。</p><button id="login" class="primary">使用 passkey</button><p><a href="/recover/">凭据丢失，恢复访问</a></p></section>`;
-  on('#login', 'click', async () => {
-    await passkey('login');
-    location.assign('/');
-  });
-}
-function bootstrap() {
-  let token = location.hash.slice(1);
-  window.history.replaceState({}, '', location.pathname);
-  app.innerHTML = `<section class="auth"><h1>登记首个 passkey</h1><p>此入口需要离线初始化产生的短时链接。</p><button id="bootstrap" class="primary">登记 passkey</button></section>`;
-  on('#bootstrap', 'click', async () => {
-    if (!token) throw new Error('链接缺少初始化材料');
-    await passkey('bootstrap', { token });
-    token = '';
-    location.assign('/settings/');
-  });
-}
-async function recovery() {
-  app.innerHTML = `<section class="auth"><h1>恢复访问</h1><p>TOTP 与一次性恢复码验证后，仅允许重绑 passkey。</p><form id="recover"><label>TOTP<input id="totp" inputmode="numeric" autocomplete="one-time-code" required pattern="[0-9]{6}"/></label><label>一次性恢复码<input id="recovery-code" autocomplete="off" required/></label><button class="primary">验证并重绑</button></form></section>`;
-  on('#recover', 'submit', async (e) => {
-    e.preventDefault();
-    const session = await api('auth/recover', {
-      code: document.querySelector('#totp').value,
-      recoveryCode: document.querySelector('#recovery-code').value,
-    });
-    csrf = session.csrf;
-    await rebind();
-  });
-  try {
-    const session = await api('auth/session');
-    if (session.scope === 'rebind') {
-      csrf = session.csrf;
-      await rebind();
-    }
-  } catch {}
-}
-async function rebind() {
-  app.innerHTML = `<section class="auth"><h1>重绑 passkey</h1><p>完成后撤销旧凭据与旧会话。恢复权限将在十分钟内失效。</p><button id="rebind" class="primary">登记新的 passkey</button></section>`;
-  on('#rebind', 'click', async () => {
-    await passkey('rebind', { label: '恢复后 passkey' });
-    location.assign('/settings/');
-  });
-}
-async function renderSettings() {
-  const credentials = await api('auth/credentials');
-  app.innerHTML = `<div class="settings"><h1>账户与恢复</h1><section><h2>Passkeys</h2><ul>${credentials.map((c) => `<li>${esc(c.label)} · ${esc(c.device_type)} <button data-revoke="${esc(c.credential_id)}" class="danger">撤销</button></li>`).join('')}</ul><label>新凭据名称<input id="credential-label" value="备用 passkey" maxlength="80"/></label><p><button id="add-passkey">添加 passkey</button></p></section><section><h2>TOTP 与恢复码</h2><p>先用 passkey 再验证，然后手动将 secret 加入认证器。恢复码只显示一次，请离线保管。</p><button id="totp-start">启用或更换 TOTP</button> <button id="rotate-codes">重新生成恢复码</button><div id="recovery-material"></div></section></div>`;
-  on('#add-passkey', 'click', async () => {
-    await passkey('reauth');
-    await passkey('add', { label: document.querySelector('#credential-label').value });
-    announce('新凭据已登记');
-    await settings();
-  });
-  document.querySelectorAll('[data-revoke]').forEach((button) =>
-    button.addEventListener('click', async () => {
-      try {
-        await passkey('reauth');
-        await api('auth/credential/delete', { id: button.dataset.revoke });
-        location.assign('/login/');
-      } catch (e) {
-        announce(e.message);
+
+function passwordForm({ endpoint, currentLabel, newLabel, submitLabel, token, onSuccess }) {
+  const form = document.querySelector('#password-form');
+  form.innerHTML = `
+    <input type="hidden" name="username" autocomplete="username" value="admin"/>
+    ${currentLabel ? `<label>${currentLabel}<input type="password" name="password" autocomplete="current-password" required/></label>` : ''}
+    ${newLabel ? `<label>${newLabel}<input type="password" name="newPassword" autocomplete="new-password" aria-describedby="password-help" required/></label>
+      <small id="password-help">使用 8 至 128 个字符。</small>
+      <label>确认新密码<input type="password" name="confirmPassword" autocomplete="new-password" required/></label>` : ''}
+    <button type="submit" class="primary">${submitLabel}</button>
+    <p class="password-status" role="status" aria-live="polite"></p>`;
+  const button = form.querySelector('button'), status = form.querySelector('[role=status]');
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    if (button.disabled) return;
+    const input = form.elements, body = {};
+    if (currentLabel) body.password = input.password.value;
+    if (newLabel) {
+      const length = Array.from(input.newPassword.value).length;
+      if (length < 8 || length > 128) {
+        status.textContent = '新密码须为 8 至 128 个字符。';
+        input.newPassword.focus();
+        return;
       }
-    }),
-  );
-  on('#totp-start', 'click', async () => {
-    await passkey('reauth');
-    const data = await api('auth/totp/options', {});
-    document.querySelector('#recovery-material').innerHTML =
-      `<p>认证器 secret：</p><pre>${esc(data.secret)}</pre><form id="totp-confirm"><label>当前验证码<input id="totp-code" inputmode="numeric" pattern="[0-9]{6}" required/></label><p><button class="primary">确认启用</button></p></form>`;
-    on('#totp-confirm', 'submit', async (e) => {
-      e.preventDefault();
-      const data = await api('auth/totp/verify', {
-        code: document.querySelector('#totp-code').value,
-      });
-      showCodes(data.codes);
-    });
+      if (input.newPassword.value !== input.confirmPassword.value) {
+        status.textContent = '两次输入的新密码不一致。';
+        input.confirmPassword.focus();
+        return;
+      }
+      body.newPassword = input.newPassword.value;
+    }
+    if (token) body.token = token;
+    button.disabled = true;
+    status.textContent = '正在提交…';
+    try {
+      const result = await api(endpoint, body);
+      if (result.csrf) csrf = result.csrf;
+      onSuccess(form, status);
+    } catch (error) {
+      status.textContent = error.message;
+    } finally {
+      button.disabled = false;
+    }
   });
-  on('#rotate-codes', 'click', async () => {
-    await passkey('reauth');
-    showCodes((await api('auth/recovery-codes', {})).codes);
-  });
+}
+
+function login() {
+  app.innerHTML = '<section class="auth"><h1>登录写作后台</h1><form id="password-form" method="post"></form><p><a href="/recover/">忘记密码？</a></p></section>';
+  passwordForm({ endpoint: 'auth/login', currentLabel: '管理员密码', submitLabel: '登录',
+    onSuccess: () => location.replace(loginDestination()) });
+}
+
+function bootstrap() {
+  const token = location.hash.slice(1);
+  window.history.replaceState(null, '', location.pathname);
+  if (!token) {
+    app.innerHTML = '<section class="auth"><h1>设置管理员密码</h1><p>请打开服务器生成的完整设置链接。</p><a href="/login/">返回登录</a></section>';
+    return;
+  }
+  app.innerHTML = '<section class="auth"><h1>设置管理员密码</h1><form id="password-form" method="post"></form></section>';
+  passwordForm({ endpoint: 'auth/bootstrap', newLabel: '新密码', submitLabel: '设置密码', token,
+    onSuccess: () => location.replace('/settings/') });
+}
+
+function recovery() {
+  app.innerHTML = '<section class="auth"><h1>重置管理员密码</h1><p>请在服务器上执行离线密码重置，再打开服务器生成的一次性链接设置新密码。</p><a href="/login/">返回登录</a></section>';
+}
+
+function renderSettings() {
+  app.innerHTML = '<div class="settings"><h1>账户设置</h1><section><h2>修改管理员密码</h2><form id="password-form" method="post"></form></section></div>';
+  passwordForm({ endpoint: 'auth/password/change', currentLabel: '当前密码', newLabel: '新密码', submitLabel: '更新密码',
+    onSuccess: (form, status) => { form.reset(); status.textContent = '密码已更新。'; } });
 }
 async function settings() {
-  await renderSettings();
+  renderSettings();
   const events = await api('auth/security-events');
   if (events.length) {
     const section = document.createElement('section');
     section.innerHTML =
-      '<h2>账户安全记录</h2><p>恢复和凭据变更会持续显示在这里。</p><ul>' +
+      '<h2>账户安全记录</h2><ul>' +
       events
         .map(
           (event) =>
@@ -233,10 +220,6 @@ async function settings() {
       '</ul>';
     document.querySelector('.settings').append(section);
   }
-}
-function showCodes(codes) {
-  document.querySelector('#recovery-material').innerHTML =
-    `<p class="warning">只显示一次。新恢复码已替换旧恢复码。</p><pre>${esc(codes.join('\n'))}</pre>`;
 }
 function mayDiscard() {
   if (savingPromise) {
@@ -1127,10 +1110,6 @@ async function init() {
   try {
     const session = await api('auth/session');
     csrf = session.csrf;
-    if (session.scope === 'rebind') {
-      location.assign('/recover/');
-      return;
-    }
     document.querySelector('#logout').hidden = false;
     on('#logout', 'click', async () => {
       if (!mayDiscard()) return;
@@ -1145,7 +1124,7 @@ async function init() {
     } else if (page === 'settings') await settings();
     else await editor();
   } catch (e) {
-    if (e.status === 401) location.assign('/login/');
+    if (e.status === 401) location.replace('/login/?' + new URLSearchParams({ next: location.pathname }));
     else {
       app.textContent = e.message;
       announce(e.message);

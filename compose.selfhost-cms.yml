@@ -21,9 +21,7 @@ services:
       CMS_DB_USER: ${CMS_APP_DB_USER:?set DML-only CMS application user}
       CMS_DB_PASSWORD: ${CMS_APP_DB_PASSWORD:?set CMS application password}
       CMS_ORIGIN: ${CMS_ORIGIN:?set dedicated HTTPS origin}
-      CMS_RP_ID: ${CMS_RP_ID:?set exact CMS hostname}
       CMS_COMPAT_AUTHOR_ID: ${CMS_COMPAT_AUTHOR_ID:?confirm existing Typecho owner UID for newly authored content}
-      CMS_TOTP_KEY: ${CMS_TOTP_KEY:?set independent 32-byte base64 key}
       CMS_BUILD_STATUS_URL: ${CMS_BUILD_STATUS_URL:-}
       CMS_FORMAL_PREVIEW_ENDPOINT: ${CMS_FORMAL_PREVIEW_ENDPOINT:?set independent signed preview endpoint}
       CMS_FORMAL_PREVIEW_ORIGIN: ${CMS_FORMAL_PREVIEW_ORIGIN:?set exact preview origin}
