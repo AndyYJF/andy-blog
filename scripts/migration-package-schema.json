@@ -1,0 +1,307 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://andy-y.cn/schemas/cms/private-migration-v1",
+  "type": "object",
+  "required": [
+    "migrationPackageVersion",
+    "packageId",
+    "createdAt",
+    "source",
+    "tables",
+    "reservedIdentities",
+    "assets"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "migrationPackageVersion": {
+      "const": 1
+    },
+    "packageId": {
+      "type": "string",
+      "pattern": "^[a-zA-Z0-9-]{1,80}$"
+    },
+    "createdAt": {
+      "type": "string",
+      "minLength": 20
+    },
+    "source": {
+      "type": "object",
+      "required": [
+        "kind",
+        "identity",
+        "readMode",
+        "snapshotEpoch"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "typecho",
+            "cms"
+          ]
+        },
+        "identity": {
+          "type": "string",
+          "minLength": 1
+        },
+        "readMode": {
+          "enum": [
+            "transaction",
+            "frozen"
+          ]
+        },
+        "snapshotEpoch": {
+          "type": "integer",
+          "minimum": 1000000000,
+          "maximum": 9999999999
+        }
+      }
+    },
+    "reservedIdentities": {
+      "type": "object",
+      "required": [
+        "cid",
+        "mid"
+      ],
+      "additionalProperties": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "pattern": "^[1-9][0-9]*$"
+        }
+      }
+    },
+    "tables": {
+      "type": "object",
+      "required": [
+        "contents",
+        "metas",
+        "relationships",
+        "fields"
+      ],
+      "minProperties": 4,
+      "propertyNames": {
+        "pattern": "^[a-z][a-z0-9_]{0,63}$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "required": [
+          "file",
+          "sha256",
+          "rowCount",
+          "primaryKey",
+          "columns",
+          "pkRange",
+          "sequence"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "file": {
+            "type": "string",
+            "pattern": "^tables/[a-z][a-z0-9_]*\\.json$"
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "rowCount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "primaryKey": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "pattern": "^[a-zA-Z_][a-zA-Z0-9_]*$"
+            }
+          },
+          "columns": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "required": [
+                "name",
+                "sqlType",
+                "nullable",
+                "default",
+                "extra"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "pattern": "^[a-zA-Z_][a-zA-Z0-9_]*$"
+                },
+                "sqlType": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "nullable": {
+                  "type": "boolean"
+                },
+                "default": {},
+                "extra": {
+                  "type": "string"
+                },
+                "encoding": {
+                  "const": "base64"
+                },
+                "charset": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "collation": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              }
+            }
+          },
+          "pkRange": {
+            "type": "object",
+            "required": [
+              "first",
+              "last"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "first": {
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
+              "last": {
+                "type": [
+                  "array",
+                  "null"
+                ]
+              }
+            }
+          },
+          "indexes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "name",
+                "unique",
+                "columns"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "pattern": "^[a-zA-Z_][a-zA-Z0-9_]*$"
+                },
+                "unique": {
+                  "type": "boolean"
+                },
+                "columns": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "name",
+                      "prefixLength",
+                      "order"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "name": {
+                        "type": "string"
+                      },
+                      "prefixLength": {
+                        "type": [
+                          "integer",
+                          "null"
+                        ],
+                        "minimum": 1
+                      },
+                      "order": {
+                        "enum": [
+                          "ASC",
+                          "DESC"
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "sequence": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "column",
+                  "nextId",
+                  "readAt"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "column": {
+                    "type": "string"
+                  },
+                  "nextId": {
+                    "type": "string",
+                    "pattern": "^[1-9][0-9]*$"
+                  },
+                  "readAt": {
+                    "type": "string",
+                    "minLength": 20
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    "assets": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "file",
+          "sha256",
+          "size",
+          "legacyPath"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "file": {
+            "type": "string",
+            "pattern": "^assets/[a-zA-Z0-9_./-]+$"
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "size": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "legacyPath": {
+            "type": "string",
+            "pattern": "^/usr/uploads/"
+          }
+        }
+      }
+    }
+  }
+}

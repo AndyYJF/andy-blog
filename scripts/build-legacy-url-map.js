@@ -63,27 +63,27 @@ const upsert = (partial) => {
   });
 };
 
-const redirect = (oldPath, targetPath, kind, source, cid = null) => {
+const redirect = (oldPath, targetPath, kind, source, cid = null, terminalStatus = 200) => {
   // Canonical URLs must be served as 200, never 302-to-self.
   if (oldPath === targetPath) return;
   upsert({
     oldPath,
     action: 'redirect',
     targetPath,
-    expectedTerminalStatus: 200,
+    expectedTerminalStatus: terminalStatus,
     kind,
     cid,
     source,
   });
 };
 
-const queryRedirect = (queryKey, targetPath, kind, source, cid = null) => {
+const queryRedirect = (queryKey, targetPath, kind, source, cid = null, terminalStatus = 200) => {
   upsert({
     oldPath: null,
     queryKey,
     action: 'redirect',
     targetPath,
-    expectedTerminalStatus: 200,
+    expectedTerminalStatus: terminalStatus,
     kind,
     cid,
     source,
@@ -103,38 +103,28 @@ async function main() {
 
   // Content legacy paths from the immutable route table.
   for (const [cid, route] of Object.entries(routeMap)) {
-    if (route.state === 'active') {
+    // Keep stable aliases when an article/page is deleted or withdrawn. The
+    // canonical output disappears (404), but existing nginx keys/targets must
+    // not shrink and the old canonical still needs CDN invalidation.
+    if (route.state === 'active' || (route.state === 'tombstone' && route.canonicalPath)) {
+      const terminalStatus = route.state === 'tombstone' ? 404 : 200;
+      const source = route.state === 'tombstone'
+        ? ['route-map', 'live-crawl', 'database', 'tombstone']
+        : ['route-map', 'live-crawl', 'database'];
       for (const legacy of route.legacyPaths || []) {
         for (const variant of withSlashVariants(legacy)) {
           // Keep .html paths exact; only slash-normalize directory-style URLs.
           if (legacy.endsWith('.html') && variant !== legacy) continue;
-          redirect(variant, route.canonicalPath, route.kind, ['route-map', 'live-crawl', 'database'], Number(cid));
+          redirect(variant, route.canonicalPath, route.kind, source, Number(cid), terminalStatus);
         }
       }
       // Query-style ?p={cid} on documented Typecho entrypoints only.
-      queryRedirect(`/:${cid}`, route.canonicalPath, route.kind, ['routing-table', 'database'], Number(cid));
-      queryRedirect(`/index.php:${cid}`, route.canonicalPath, route.kind, ['routing-table', 'database'], Number(cid));
+      queryRedirect(`/:${cid}`, route.canonicalPath, route.kind, [...source, 'routing-table'], Number(cid), terminalStatus);
+      queryRedirect(`/index.php:${cid}`, route.canonicalPath, route.kind, [...source, 'routing-table'], Number(cid), terminalStatus);
       continue;
     }
 
-    // Tombstoned moments must keep ?p=cid redirects so unattended switch never
-    // shrinks $legacy_query_target (compare-nginx-policy refuses removals).
-    if (route.kind === 'moment' && route.canonicalPath) {
-      queryRedirect(
-        `/:${cid}`,
-        route.canonicalPath,
-        route.kind,
-        ['routing-table', 'database', 'tombstone'],
-        Number(cid),
-      );
-      queryRedirect(
-        `/index.php:${cid}`,
-        route.canonicalPath,
-        route.kind,
-        ['routing-table', 'database', 'tombstone'],
-        Number(cid),
-      );
-    }
+
   }
 
   // Category / tag (Stage 6 pages; redirects still recorded now).
@@ -170,6 +160,12 @@ async function main() {
     redirect(archive, '/', 'archive', ['routing-table']);
   }
 
+  // Astro's static redirects only emit HTML refresh pages. Keep these aliases
+  // in the edge map so clients receive the configured HTTP redirect status.
+  for (const archive of withSlashVariants('/archives')) {
+    redirect(archive, '/archive/', 'archive', ['routing-table']);
+  }
+
   // Typecho front controller itself — send bare /index.php to home.
   redirect('/index.php', '/', 'home', ['routing-table', 'live-crawl']);
   redirect('/index.php/', '/', 'home', ['routing-table', 'live-crawl']);
@@ -188,9 +184,10 @@ async function main() {
   );
   activeTargets.add('/');
   activeTargets.add('/rss.xml');
-  // Moment tombstones may still be redirect targets (static 404) while maps stay stable.
+  activeTargets.add('/archive/');
+  // Tombstones may still be redirect targets (static 404) while maps stay stable.
   for (const route of Object.values(routeMap)) {
-    if (route.kind === 'moment' && route.canonicalPath) activeTargets.add(route.canonicalPath);
+    if ((route.kind === 'moment' || route.state === 'tombstone') && route.canonicalPath) activeTargets.add(route.canonicalPath);
   }
   for (const meta of Object.values(metaMap)) {
     if (meta.state === 'active') activeTargets.add(meta.canonicalPath);

@@ -135,7 +135,7 @@ function renderNeteaseCardHtml({ id, title, artist, cover, note }) {
   ].join('');
 }
 
-export function remarkCustomDirectives() {
+export function remarkCustomDirectives({ network = true } = {}) {
   return async (tree) => {
     const neteaseNodes = [];
     visit(tree, (node) => {
@@ -244,7 +244,7 @@ export function remarkCustomDirectives() {
           return;
         }
         // Build-time fill: Typecho only needs id (+ optional note); title/artist/cover are optional overrides.
-        if (!title || !artist || !cover) {
+        if (network && (!title || !artist || !cover)) {
           const meta = await fetchNeteaseSongMeta(id);
           if (meta) {
             if (!title) title = meta.title;
@@ -252,6 +252,7 @@ export function remarkCustomDirectives() {
             if (!cover) cover = meta.cover;
           }
         }
+        if (!network) { title ||= `歌曲 ${id}`; artist ||= '资料待正式构建补全'; }
         if (!title || !artist) {
           node.data = {
             hName: 'p',

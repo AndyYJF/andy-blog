@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { managedPageKind, readManagedPage } from './lib/managed-pages.js';
 /**
  * Stage 1 sync: fixed SNAPSHOT_EPOCH → Content Collections markdown.
  * Sources: FIXTURE_PATH (JSON) or MySQL (DB_*). Never invent routeIds for known CIDs.
@@ -10,6 +11,7 @@ import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import yaml from 'js-yaml';
 import { convertShortcodes } from './lib/shortcodes.js';
+import { prepareArticleBody } from './lib/content-body.js';
 import { normalizeHeadings } from './lib/headings.js';
 import { remapFenceLangs } from './lib/fence-langs.js';
 import { normalizeJoeTaskMarkers } from './lib/joe-task-markers.js';
@@ -136,9 +138,9 @@ async function loadSnapshot(epoch) {
       }
       const [contents] = await db.query(
         `SELECT cid, type, title, slug, text, created, modified,
-                allowComment, allowFeed, \`order\`, template, password, status
+                allowComment, allowFeed, \`order\`, template, password, status, parent
          FROM typecho_contents
-         WHERE type IN ('post','page','post_draft')
+         WHERE type IN ('post','page','post_draft','page_draft')
          ORDER BY cid`,
       );
       const [relations] = await db.query(
@@ -297,20 +299,8 @@ function buildMomentMarkdown(item, route, images, topics) {
   };
 }
 
-function buildMarkdown(item, route, rels, cover) {
-  let body = stripMarkdownMarker(item.text).replace(/\r\n/g, '\n');
-  const sourceFormat = detectFormat(item.text);
-  const repaired = repairKnownContent(item, body);
-  body = repaired.text;
-  const joeTasks = normalizeJoeTaskMarkers(body, { sourceFormat });
-  body = joeTasks.text;
-  const headings = normalizeHeadings(body);
-  body = headings.text;
-  const converted = convertShortcodes(body, item.cid);
-  body = converted.text;
-  const fences = remapFenceLangs(body);
-  body = fences.text;
-  if (sourceFormat === 'markdown') body = normalizeIncidentalTrailingWhitespace(body);
+function buildMarkdown(item, route, rels, cover, fields = []) {
+  const { body, sourceFormat, shortcodeHits, headingFixes, fenceRemaps, contentRepairs, joeTaskMarkers } = prepareArticleBody(item);
 
   const fm = {
     slug: route.routeId,
@@ -328,8 +318,10 @@ function buildMarkdown(item, route, rels, cover) {
     tags: rels.tags,
     sourceFormat,
   };
-  if (item.type === 'post') fm.description = deriveDescription(body);
+  if (item.type === 'post') fm.description = deriveDescription(body) || String(item.title || '').trim().slice(0, 180);
   if (cover) fm.cover = cover;
+  const managedKind = managedPageKind(route, item);
+  if (managedKind) fm.pageConfig = readManagedPage(fields.filter(f => Number(f.cid) === Number(item.cid)), managedKind);
 
   const dumped = yaml.dump(fm, {
     lineWidth: -1,
@@ -338,11 +330,11 @@ function buildMarkdown(item, route, rels, cover) {
   });
   return {
     markdown: `---\n${dumped}---\n\n${body}\n`,
-    shortcodeHits: converted.hits,
-    headingFixes: headings.count,
-    fenceRemaps: fences.remaps,
-    contentRepairs: repaired.count,
-    joeTaskMarkers: joeTasks.count,
+    shortcodeHits,
+    headingFixes,
+    fenceRemaps,
+    contentRepairs,
+    joeTaskMarkers,
   };
 }
 
@@ -452,7 +444,7 @@ async function main() {
 
     const rels = relationsFor(item.cid, snapshot.relations);
     const cover = coverFor(item.cid, snapshot.fields);
-    const { markdown: md, shortcodeHits, headingFixes, fenceRemaps, contentRepairs, joeTaskMarkers } = buildMarkdown(item, route, rels, cover);
+    const { markdown: md, shortcodeHits, headingFixes, fenceRemaps, contentRepairs, joeTaskMarkers } = buildMarkdown(item, route, rels, cover, snapshot.fields);
     const outName = `${route.routeId}.md`;
     const outDir = item.type === 'post' ? postsDir : pagesDir;
     await atomicWriteText(path.join(outDir, outName), md);

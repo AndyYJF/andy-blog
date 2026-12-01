@@ -10,7 +10,12 @@ import { readI18nTables } from './lib/i18n-snapshot.js';
 function jsonSafeRow(row) {
   const out = {};
   for (const [key, value] of Object.entries(row)) {
-    if (typeof value === 'bigint') out[key] = Number(value);
+    if (typeof value === 'bigint' || typeof value === 'string' && ['parent','int_value','version_id','draft_version_id','approved_version_id','last_live_version_id'].includes(key) && /^-?\d+$/.test(value)) {
+      const n = BigInt(value);
+      if (n > BigInt(Number.MAX_SAFE_INTEGER) || n < BigInt(Number.MIN_SAFE_INTEGER)) throw new Error(`snapshot integer overflow: ${key}`);
+      out[key] = Number(n);
+    }
+    else if (typeof value === 'number' && Number.isInteger(value) && !Number.isSafeInteger(value)) throw new Error(`unsafe snapshot integer: ${key}`);
     else if (Buffer.isBuffer(value)) out[key] = value.toString('utf8');
     else if (value instanceof Date) out[key] = Math.floor(value.getTime() / 1000);
     else out[key] = value ?? null;
@@ -24,7 +29,7 @@ if (!/^\d{10}$/.test(epochRaw || '')) {
   console.error('SNAPSHOT_EPOCH is required (10-digit unix seconds)');
   process.exit(64);
 }
-if (!outPath || !outPath.startsWith('/') || outPath.includes('..')) {
+if (!outPath || !path.isAbsolute(outPath) || outPath.split(/[\\/]/).includes('..')) {
   console.error('EXPORT_SNAPSHOT_JSON must be an absolute path without ..');
   process.exit(64);
 }
@@ -38,13 +43,18 @@ for (const key of required) {
 }
 
 const epoch = Number(epochRaw);
+const prefix = process.env.DB_PREFIX || 'typecho_';
+if (!/^[a-zA-Z_][a-zA-Z0-9_]{0,31}$/.test(prefix)) throw new Error('invalid DB_PREFIX');
 const mysql = await import('mysql2/promise');
 const db = await mysql.createConnection({
   host: process.env.DB_HOST,
+  port: Number(process.env.DB_PORT || 3306),
   user: process.env.DB_USER,
   password: process.env.DB_PASSWORD,
   database: process.env.DB_NAME,
   charset: 'utf8mb4',
+  supportBigNumbers: true,
+  bigNumberStrings: true,
 });
 
 try {
@@ -56,27 +66,27 @@ try {
   }
   const [contents] = await db.query(
     `SELECT cid, type, title, slug, text, created, modified,
-            allowComment, allowFeed, \`order\`, template, password, status
-     FROM typecho_contents
-     WHERE type IN ('post','page','post_draft')
+            allowComment, allowFeed, \`order\`, template, password, status, parent
+     FROM ${prefix}contents
+     WHERE type IN ('post','page','post_draft','page_draft')
      ORDER BY cid`,
   );
   const [relations] = await db.query(
     `SELECT r.cid, m.mid, m.name, m.slug, m.type, m.\`order\`
-     FROM typecho_relationships r
-     JOIN typecho_metas m ON m.mid=r.mid
+     FROM ${prefix}relationships r
+     JOIN ${prefix}metas m ON m.mid=r.mid
      ORDER BY r.cid, m.type, m.\`order\`, m.mid`,
   );
   const [fields] = await db.query(
     `SELECT cid, name, type, str_value, int_value, float_value
-     FROM typecho_fields ORDER BY cid, name`,
+     FROM ${prefix}fields ORDER BY cid, name`,
   );
   const [metas] = await db.query(
     `SELECT mid, name, slug, type, description, count, \`order\`
-     FROM typecho_metas WHERE type IN ('category','tag')
+     FROM ${prefix}metas WHERE type IN ('category','tag')
      ORDER BY type, \`order\`, mid`,
   );
-  const i18n = await readI18nTables(db);
+  const i18n = await readI18nTables(db, prefix);
   await db.commit();
 
   const snapshot = {
@@ -100,7 +110,7 @@ try {
   const dir = path.dirname(outPath);
   await fs.mkdir(dir, { recursive: true });
   const tmp = path.join(dir, `.${path.basename(outPath)}.${process.pid}.tmp`);
-  await fs.writeFile(tmp, `${JSON.stringify(snapshot)}\n`, 'utf8');
+  await fs.writeFile(tmp, `${JSON.stringify(snapshot)}\n`, { encoding: 'utf8', mode: 0o600, flag: 'wx' });
   await fs.rename(tmp, outPath);
   process.stdout.write(`${JSON.stringify({ ok: true, snapshotEpoch: epoch })}\n`);
 } catch (err) {

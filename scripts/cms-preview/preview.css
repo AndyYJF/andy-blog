@@ -25,10 +25,10 @@
   --ok: #15803d;
   --surface: #ffffff;
   --border: color-mix(in srgb, var(--muted) 28%, transparent);
-  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
-    "Noto Sans CJK SC", "Microsoft YaHei", sans-serif;
-  --font-mono: "JetBrains Mono", "Fira Code", "Cascadia Code",
-    "Noto Sans Mono CJK SC", monospace;
+  --font-sans:
+    -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Noto Sans CJK SC',
+    'Microsoft YaHei', sans-serif;
+  --font-mono: 'JetBrains Mono', 'Fira Code', 'Cascadia Code', 'Noto Sans Mono CJK SC', monospace;
   --ap-bg: var(--bg);
   --ap-text: var(--text);
   --ap-muted: var(--muted);
@@ -48,8 +48,8 @@
   border-left: 3px solid var(--accent);
 }
 
-.cm-preview-content .astro-preview[data-theme="dark"],
-.astro-preview-standalone[data-theme="dark"] {
+.cm-preview-content .astro-preview[data-theme='dark'],
+.astro-preview-standalone[data-theme='dark'] {
   --bg: #0a0a0a;
   --text: #e5e5e5;
   --muted: #9ca3af;
@@ -313,7 +313,7 @@
   list-style: none;
 }
 
-.cm-preview-content .astro-preview input[type="checkbox"] {
+.cm-preview-content .astro-preview input[type='checkbox'] {
   appearance: none;
   width: 1.05rem;
   height: 1.05rem;
@@ -324,7 +324,7 @@
   vertical-align: -0.14rem;
 }
 
-.cm-preview-content .astro-preview input[type="checkbox"]:checked {
+.cm-preview-content .astro-preview input[type='checkbox']:checked {
   background-color: var(--ap-accent-text);
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill='none' stroke='white' stroke-linecap='round' stroke-linejoin='round' stroke-width='2.25' d='m3.5 8.2 2.8 2.8 6.2-6.2'/%3E%3C/svg%3E");
   background-position: center;
@@ -459,4 +459,17 @@
   max-width: 42rem;
   margin: 0 auto;
   padding: 1.25rem 1rem 3rem;
+}
+
+/* Mermaid HTML labels live inside SVG foreignObject. Article paragraph/list
+ * spacing must not change their measured dimensions after insertion. */
+.cm-preview-content
+  .astro-preview
+  :is(.astro-preview-mermaid-svg, .diagram-image)
+  :is(.nodeLabel, .edgeLabel)
+  :is(p, ul, ol, li) {
+  margin: 0 !important;
+  padding: 0 !important;
+  line-height: 1.5;
+  color: inherit;
 }

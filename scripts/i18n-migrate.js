@@ -8,11 +8,14 @@
  *   DB_PREFIX=typecho_ (default) — must match the Typecho config prefix.
  *   DB_NAME may point at an isolated test schema for verification runs.
  */
+import path from 'node:path';
+import {pathToFileURL} from 'node:url';
+
 const PREFIX = /^[a-zA-Z0-9_]{1,32}$/.test(process.env.DB_PREFIX || 'typecho_')
   ? (process.env.DB_PREFIX || 'typecho_')
   : (() => { throw new Error('bad DB_PREFIX'); })();
 
-const MIGRATIONS = [
+export const MIGRATIONS = [
   {
     version: 1,
     statements: (p) => [
@@ -153,7 +156,7 @@ async function main() {
   }
 }
 
-main().catch((err) => {
+if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url) main().catch((err) => {
   console.error(err instanceof Error ? err.message : err);
   process.exit(1);
 });

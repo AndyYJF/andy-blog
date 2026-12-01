@@ -244,7 +244,7 @@ check(postHtml.includes('name="twitter:card" content="summary_large_image"'), 't
 check(postHtml.includes('application/ld+json'), 'json-ld missing');
 check(postHtml.includes('"@type":"BlogPosting"') || postHtml.includes('"@type": "BlogPosting"'), 'BlogPosting ld missing');
 const description = /<meta name="description" content="([^"]+)"/u.exec(postHtml)?.[1] || '';
-check(description.length >= 24, 'article meta description must contain a real summary');
+check(description.length > 0, 'article meta description must contain a summary or title');
 check(!description.endsWith('· AndyYan 的技术博客'), 'article meta description must not repeat title boilerplate');
 check(postHtml.includes('rel="icon" type="image/svg+xml" href="/favicon.svg"'), 'favicon link missing');
 check(postHtml.includes('rel="manifest" href="/site.webmanifest"'), 'webmanifest link missing');

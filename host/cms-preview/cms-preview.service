@@ -1,0 +1,23 @@
+[Unit]
+Description=Private CMS formal preview builder
+After=network.target
+
+[Service]
+Type=simple
+User=cms-preview
+Group=cms-preview
+WorkingDirectory=/opt/andy-blog-preview
+EnvironmentFile=/etc/andy-blog/cms-preview.env
+ExecStart=/usr/bin/node host/cms-preview/server.mjs
+Restart=on-failure
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/andy-blog-cms-preview
+MemoryMax=2G
+TasksMax=1024
+
+[Install]
+WantedBy=multi-user.target

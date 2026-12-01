@@ -1,0 +1,12 @@
+preview.example.com {
+    # Do not enable request access logs: capability URLs contain private tokens.
+    header {
+        Referrer-Policy "no-referrer"
+        X-Robots-Tag "noindex, nofollow"
+    }
+    reverse_proxy 127.0.0.1:4328
+}
+
+cms.example.com {
+    reverse_proxy 127.0.0.1:8371
+}

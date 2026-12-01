@@ -51,6 +51,9 @@ const active = Object.entries(routeMap)
 
 const manifest = {
   releaseId,
+  ...(process.argv.includes('--record-source')
+    ? { source: (await import('./lib/release-source.js')).releaseSource(ROOT) }
+    : {}),
   snapshotEpoch: process.env.SNAPSHOT_EPOCH || null,
   redirectStatus,
   commentWriteMode,

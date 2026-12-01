@@ -197,11 +197,10 @@ class I18n_Plugin implements PluginInterface
     public static function cancelContent(...$args)
     {
         // finishDelete($post, $edit); finishMark($status, $post, $edit)
-        $post = $args[0];
-        if (count($args) === 3) {
-            $post = $args[1];
-        }
-        $cid = (int) ($post['cid'] ?? 0);
+        // Typecho's hook factory appends the previous callback result. Identify
+        // finishMark by its leading status string, not by the argument count.
+        $post = is_string($args[0] ?? null) ? ($args[1] ?? null) : ($args[0] ?? null);
+        $cid = (int) (is_array($post) ? ($post['cid'] ?? 0) : ($post->cid ?? 0));
         if ($cid <= 0) {
             return;
         }
@@ -210,8 +209,8 @@ class I18n_Plugin implements PluginInterface
         $q = ['I18n_Plugin', 'sqlStr'];
         try {
             $db->query('START TRANSACTION', Db::WRITE, Db::UPDATE);
-            $status = (string) ($post['status'] ?? '');
-            $type = (string) ($post['type'] ?? '');
+            $status = (string) (is_array($post) ? ($post['status'] ?? '') : ($post->status ?? ''));
+            $type = (string) (is_array($post) ? ($post['type'] ?? '') : ($post->type ?? ''));
             $db->query(
                 "INSERT INTO {$prefix}i18n_source_state
                    (cid, source_revision, source_hash, visibility, content_type, saved_at)

@@ -1,0 +1,24 @@
+# Reviewed location fragments only. Keep the existing 1Panel TLS/server block.
+# Replace the old Typecho location / only during the authorized switch.
+# Copy validated legacy uploads into this host-backed /www path beforehand.
+location ^~ /usr/uploads/ {
+    alias /www/sites/cms.andy-y.cn/index/usr/uploads/;
+    autoindex off;
+    limit_except GET HEAD { deny all; }
+    add_header X-Content-Type-Options nosniff always;
+    add_header Content-Security-Policy "default-src 'none'; sandbox" always;
+}
+
+location / {
+    client_max_body_size 16m;
+    proxy_pass http://127.0.0.1:8371;
+    proxy_http_version 1.1;
+    proxy_set_header Connection "";
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-Host $host;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $remote_addr;
+    proxy_read_timeout 35s;
+    proxy_send_timeout 35s;
+}

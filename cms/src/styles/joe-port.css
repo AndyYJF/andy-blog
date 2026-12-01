@@ -1,0 +1,39 @@
+/* The Joe toolbar/editor/modal stylesheet is imported unchanged before this.
+   These rules adapt its original DOM to CMS wrappers and an isolated iframe. */
+.joe-editor-fullscreen { overflow: hidden; }
+.editor-card.joe-editor { display: flex; flex-direction: column; height: 650px; min-height: 0; padding: 0; border: 0; border-radius: 0; overflow: visible; background: #282c34; }
+.joe-editor .joe-tools { grid-template-columns: repeat(auto-fill,minmax(30px,1fr)); gap: 5px; padding: 8px; flex: 0 0 auto; border: 0; }
+.joe-editor .cm-tools-item { appearance: none; min-width: 0; min-height: 30px; height: 30px; margin: 0; padding: 3px; border: 0; border-radius: 3px; box-shadow: none; background: transparent; color: #9da5b4; line-height: 1; font: inherit; }
+.joe-editor .cm-tools-item:disabled { opacity: .28; cursor: not-allowed; }
+.joe-editor .cm-tools-item:hover:not(:disabled),.joe-editor .cm-tools-item:focus-visible { background: #353b45; }
+.joe-editor .cm-tools-item:focus-visible { outline: 2px solid #528bff !important; outline-offset: 1px; }
+.joe-editor .cm-tools-item svg { display: block; width: 24px; height: 24px; }
+.joe-editor .cm-tools__dropdown { z-index: 5; line-height: 1.4; }
+.joe-editor .cm-tools__dropdown-item:focus-visible { outline: 2px solid #528bff !important; }
+.joe-editor > .toolbar { flex: 0 0 auto; margin: 0; min-height: 38px; padding: 4px 8px; gap: 8px; background: #21252b; color: #9da5b4; border-top: 1px solid #353b45; }
+.joe-editor > .toolbar button { background: #282c34; color: #abb2bf; border-color: #414854; border-radius: 3px; min-height: 28px; padding: 3px 10px; }
+.joe-editor > .toolbar button[aria-pressed=true] { background: #353b45; color: #e5c07b; }
+.joe-editor > .toolbar label { color: #abb2bf; }
+.joe-editor > .cm-mainer { display: grid; grid-template-columns: minmax(0,calc(100% - var(--joe-preview-width,50%) - 10px)) 10px minmax(0,1fr); flex: 1; min-height: 0; gap: 0; margin: 0; padding: 0; border: 0; overflow: hidden; }
+.joe-editor #code { grid-column: 1; min-height: 0; height: 100%; border: 0; padding: 0; background: #282c34; overflow: hidden; }
+.joe-editor .cm-editor { height: 100%; min-height: 0; background: #282c34; color: #abb2bf; font-size: 18px; }
+.joe-editor .cm-scroller { min-height: 0; overflow: auto; font-family: Consolas,Monaco,"Andale Mono","Ubuntu Mono",monospace; line-height: 1.65; }
+.joe-editor .cm-content { white-space: pre-wrap !important; padding: 4px 0 !important; font-size: 18px; }
+.joe-editor .cm-line { padding: 0 5px !important; }
+.joe-editor .cm-heading { background: transparent; color: inherit; font-weight: normal; }
+.joe-editor .cm-gutters { padding: 0; border: 0; background: #282c34; color: #636d83; }
+.joe-editor .cm-lineNumbers .cm-gutterElement { padding: 0 20px !important; }
+.joe-editor .joe-resize { grid-column: 2; cursor: col-resize; touch-action: none; background: #21252b; border: 0; width: 10px; height: 100%; }
+.joe-editor .joe-resize:focus-visible { outline: 2px solid #528bff !important; outline-offset: -2px; }
+.joe-editor #preview { grid-column: 3; min-height: 0; height: 100%; width: 100%; border: 0; border-left: 3px solid #e5c07b; background: #fff; }
+.joe-editor[data-view=edit] > .cm-mainer,.joe-editor[data-view=preview] > .cm-mainer { grid-template-columns: minmax(0,1fr); }
+.joe-editor[data-view=edit] .joe-resize,.joe-editor[data-view=preview] .joe-resize { display: none; }
+.joe-editor[data-view=preview] #preview { grid-column: 1; border-left: 0; }
+.joe-editor.fullscreen { position: fixed; inset: 0; width: 100%; height: 100dvh; z-index: 6666; margin: 0; }
+.cm-modal { z-index: 7777; }
+.cm-modal [hidden] { display: none !important; }
+.cm-modal .fitem { min-width: 0; }
+.cm-modal .fitem input,.cm-modal .fitem textarea,.cm-modal .fitem select { min-width: 0; max-width: 100%; font: inherit; }
+.cm-modal .joe-upload { display: block; margin: 15px auto 0; padding: 7px 14px; border-radius: 3px; border: 1px solid #5c6370; color: #abb2bf; background: #282c34; }
+@media(max-width:800px) { .editor-card.joe-editor { height: 68dvh; min-height: 420px; } .joe-editor .joe-tools { padding: 5px; gap: 3px; } .joe-editor > .toolbar { flex-wrap: wrap; } .joe-editor .cm-editor,.joe-editor .cm-content { font-size: 16px; } .joe-editor .cm-lineNumbers .cm-gutterElement { padding: 0 10px !important; } .cm-modal .cm-modal__wrapper { width: min(420px,calc(100vw - 24px)); } }
+@media(prefers-reduced-motion:reduce) { .joe-editor *,.cm-modal * { transition: none !important; animation: none !important; } }

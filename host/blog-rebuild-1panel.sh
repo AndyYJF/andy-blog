@@ -12,6 +12,10 @@ CDN_RUNTIME="${CDN_RUNTIME_DIR:-$COMPOSE_DIR/runtime/cdn}"
 COMPOSE_FILE="$COMPOSE_DIR/compose.1panel-cms.yml"
 JOB_FILE="$RUNTIME/current-job.json"
 OFFBOX_ENV="${OFFBOX_ENV_FILE:-/etc/andy-blog/offbox-builder.env}"
+if [[ -e "$RUNTIME/source-transition.json" ]]; then
+  echo 'source transition active; retain pending/dirty work and refuse manual build' >&2
+  exit 75
+fi
 mkdir -p "$RUNTIME/spool" "$WWW_ROOT/releases" "$CDN_RUNTIME/pending"
 
 if [[ -f "$OFFBOX_ENV" ]]; then
@@ -269,7 +273,7 @@ build_via_offbox() {
     test -f "$OFFBOX_SSH_JUMP_KEY" || { echo "offbox jump ssh key missing" >&2; exit 65; }
   fi
   test -f "$COMPOSE_DIR/host/offbox-remote-build.sh" || { echo "offbox-remote-build.sh missing from control tree" >&2; exit 65; }
-  test -f "$COMPOSE_DIR/scripts/export-typecho-snapshot.js" || { echo "export-typecho-snapshot.js missing from control tree" >&2; exit 65; }
+  test -f "$COMPOSE_DIR/scripts/export-content-snapshot.js" || { echo "export-typecho-snapshot.js missing from control tree" >&2; exit 65; }
   offbox_prepare_ssh || exit $?
 
   if ! offbox_ssh 'printf offbox-ok'; then
@@ -289,12 +293,9 @@ build_via_offbox() {
   chmod a+r "$COMPOSE_DIR/scripts/export-typecho-snapshot.js"
   printf '%s\n' 'services:' '  builder:' '    mem_limit: 512m' '    memswap_limit: 512m' >"$EXPORT_OVERRIDE"
   set +e
-  docker compose -f "$COMPOSE_FILE" -f "$EXPORT_OVERRIDE" run --rm --no-TTY --no-deps \
-    -e "SNAPSHOT_EPOCH=$SNAPSHOT_EPOCH" \
-    -e "EXPORT_SNAPSHOT_JSON=/runtime/build/snapshot-export.json" \
-    -e NODE_OPTIONS=--max-old-space-size=256 \
-    -v "$COMPOSE_DIR/scripts/export-typecho-snapshot.js:/app/scripts/export-typecho-snapshot.js:ro" \
-    builder node /app/scripts/export-typecho-snapshot.js </dev/null
+  export CONTENT_SOURCE CMS_READ_DB_HOST CMS_READ_DB_PORT CMS_READ_DB_USER CMS_READ_DB_PASSWORD CMS_READ_DB_NAME
+  COMPOSE_DIR="$COMPOSE_DIR" COMPOSE_FILE="$COMPOSE_FILE" EXPORT_OVERRIDE="$EXPORT_OVERRIDE" SNAPSHOT_EPOCH="$SNAPSHOT_EPOCH" EXPORT_SNAPSHOT_JSON=/runtime/build/snapshot-export.json \
+    bash "$COMPOSE_DIR/host/export-content-snapshot.sh" </dev/null
   EXPORT_RC=$?
   set -e
   rm -f "$EXPORT_OVERRIDE"
@@ -345,12 +346,14 @@ build_via_offbox() {
     node -e 'JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"))' \
       "$COMPOSE_DIR/data/route-map.json.next"
     mv -f "$COMPOSE_DIR/data/route-map.json.next" "$COMPOSE_DIR/data/route-map.json"
+    chmod 0644 "$COMPOSE_DIR/data/route-map.json"
   fi
   if offbox_ssh "test -f '$OFFBOX_WORK/data/meta-route-map.json'"; then
     offbox_scp "offbox-builder:$OFFBOX_WORK/data/meta-route-map.json" "$COMPOSE_DIR/data/meta-route-map.json.next"
     node -e 'JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"))' \
       "$COMPOSE_DIR/data/meta-route-map.json.next"
     mv -f "$COMPOSE_DIR/data/meta-route-map.json.next" "$COMPOSE_DIR/data/meta-route-map.json"
+    chmod 0644 "$COMPOSE_DIR/data/meta-route-map.json"
   fi
   progress_emit --status running --phase package --release-id "$RELEASE_ID"
   progress_push
@@ -408,7 +411,21 @@ if [[ "$SKIP_SWITCH" == "1" ]]; then
 fi
 
 progress_phase switch
+LEGACY_OLD_CURRENT="$(readlink "$WWW_ROOT/current")"
+LEGACY_OLD_PREVIOUS="$(readlink "$WWW_ROOT/previous")"
+[[ "$LEGACY_OLD_CURRENT" =~ ^releases/[0-9]{8}T[0-9]{6}Z-[0-9a-f]{8}$ ]]
+[[ "$LEGACY_OLD_PREVIOUS" =~ ^releases/[0-9]{8}T[0-9]{6}Z-[0-9a-f]{8}$ ]]
 "$COMPOSE_DIR/host/switch-release-1panel.sh" "$RELEASE_ID"
+if ! COMPOSE_DIR="$COMPOSE_DIR" bash "$COMPOSE_DIR/host/refresh-legacy-maps-1panel.sh" "$WWW_ROOT/releases/$RELEASE_ID/nginx/release-http.conf"; then
+  # The map updater restores the vhost on failure. Restore both release pointers
+  # before any live observation or CDN enqueue can acknowledge this candidate.
+  ln -sfn "$LEGACY_OLD_PREVIOUS" "$WWW_ROOT/previous.next"
+  mv -T "$WWW_ROOT/previous.next" "$WWW_ROOT/previous"
+  ln -sfn "$LEGACY_OLD_CURRENT" "$WWW_ROOT/current.next"
+  mv -T "$WWW_ROOT/current.next" "$WWW_ROOT/current"
+  echo 'legacy map update failed; static release pointers restored' >&2
+  exit 72
+fi
 printf '%s\n' "$RELEASE_ID" >"$STATE_DIR/last-success-release"
 
 # i18n publish receipt (§10): mark outbox events live + advance the ledger.

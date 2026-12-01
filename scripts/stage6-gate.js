@@ -164,7 +164,7 @@ const postSources = fs.readdirSync(path.join(ROOT, 'astro', 'src', 'content', 'p
 for (const source of postSources) {
   const markdown = fs.readFileSync(path.join(ROOT, 'astro', 'src', 'content', 'posts', source), 'utf8');
   const description = /^description:\s*(.+)$/mu.exec(markdown)?.[1]?.trim() || '';
-  check(description.length >= 24, `${source} missing generated description`);
+  check(description.length > 0, `${source} missing generated description`);
   check(!/[`<>\[\]]/u.test(description), `${source} description contains markup`);
 }
 

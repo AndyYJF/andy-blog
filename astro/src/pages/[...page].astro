@@ -45,7 +45,7 @@ const description = isAbout
       {isAbout && <p class="profile-kicker">ABOUT / WHO</p>}
       <h1 transition:name="page-title" transition:animate="none">{page.data.title}</h1>
     </header>
-    {isAbout ? <AboutProfile /> : <Content />}
+    {isAbout ? <AboutProfile config={page.data.pageConfig} /> : <Content />}
   </article>}
   {(!isListening || page.data.allowComment) && <Comments commentKey={page.data.commentKey} entryWritable={page.data.allowComment} />}
 </BaseLayout>

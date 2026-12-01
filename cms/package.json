@@ -1,0 +1,49 @@
+{
+  "name": "andy-blog-cms",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "dev": "node bin/build-preview.mjs && astro dev --host localhost --port 4317",
+    "build": "node bin/build-preview.mjs && astro build",
+    "start": "node dist/server/entry.mjs",
+    "migrate": "node bin/migrate.mjs",
+    "bootstrap": "node bin/bootstrap-admin.mjs",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "@astrojs/node": "11.1.7",
+    "@codemirror/commands": "6.11.1",
+    "@codemirror/lang-markdown": "6.5.2",
+    "@codemirror/language": "6.13.1",
+    "@codemirror/state": "6.7.6",
+    "@codemirror/view": "6.43.14",
+    "@lezer/highlight": "1.2.5",
+    "@simplewebauthn/browser": "14.0.0",
+    "@simplewebauthn/server": "14.0.3",
+    "astro": "7.3.8",
+    "mermaid": "12.1.0",
+    "mysql2": "3.24.5",
+    "rehype-autolink-headings": "7.1.0",
+    "rehype-katex": "7.0.1",
+    "rehype-raw": "7.0.0",
+    "rehype-sanitize": "6.0.0",
+    "rehype-slug": "6.0.0",
+    "rehype-stringify": "10.0.1",
+    "remark-directive": "4.0.0",
+    "remark-gfm": "4.0.1",
+    "remark-math": "6.0.0",
+    "remark-parse": "11.0.0",
+    "remark-rehype": "11.1.2",
+    "sharp": "0.35.5",
+    "unified": "11.0.5"
+  },
+  "overrides": {
+    "katex": "0.18.2"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  }
+}
