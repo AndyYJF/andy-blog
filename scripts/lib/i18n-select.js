@@ -3,6 +3,7 @@
  * markdown generation. Pure functions over the snapshot; sync-typecho.js
  * wires them into staging dirs and the content swap.
  */
+import { isTranslationOutdated } from './i18n-source.js';
 import { convertShortcodes } from './shortcodes.js';
 import { normalizeHeadings } from './headings.js';
 import { remapFenceLangs } from './fence-langs.js';
@@ -66,7 +67,7 @@ export function selectI18nEntries(snapshot, pubs, epoch) {
     }
     const state = sourceState.get(cid);
     const currentSourceRevision = state ? Number(state.source_revision) : Number(approved.source_revision);
-    const outdated = Number(approved.source_revision) < currentSourceRevision;
+    const outdated = isTranslationOutdated(approved, state);
     const ledgerRow = ledger.get(`${cid}:${locale}`);
     entries.push({
       ...base,

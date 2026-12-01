@@ -1,6 +1,8 @@
 import { openMediaLibrary } from './media-library.js';
 import { mountManagedPage } from './managed-page-editor.js';
 import { effectiveStatus, isPublished } from '../lib/content-status.js';
+import { isTranslationOutdated } from '../../../scripts/lib/i18n-source.js';
+import { mountTranslationList } from './translation-list.js';
 import { mountMoments } from './moments.js';
 import { EditorState, Compartment } from '@codemirror/state';
 import {
@@ -908,11 +910,10 @@ async function refreshMetaOptions() {
   refreshJoeMetaControls(rows);
 }
 
-async function translationDialog() {
+async function translationDialog(cid = current.row.cid, sourceTitle = current.row.title, afterClose) {
   if (dirty && autosaveEligible()) await save(undefined, { automatic: true });
   if (dirty) throw new Error('请先保存当前源稿，再编辑译文');
-  const cid = current.row.cid,
-    state = await api(`translation/get?cid=${cid}`),
+  const state = await api(`translation/get?cid=${cid}`),
     versions = state.versions;
   let head = state.head,
     timer,
@@ -928,7 +929,7 @@ async function translationDialog() {
     );
   const signature = () => JSON.stringify(input());
   const node = dialog(
-    `<h2>英文译文</h2><p>当前源版本 ${state.source?.source_revision || 0} · <span id="translation-head">head ${head?.translation_revision || 0}</span> · ${esc(head?.publication_state || '尚无译文')}</p><label>历史版本<select id="translation-version"><option value="">新修订</option>${versions.map((v) => `<option value="${v.version_id}">#${v.version_id} · ${esc(v.author)} ${String(v.version_id) === String(head?.approved_version_id) ? '· 已批准' : ''}</option>`).join('')}</select></label><label>标题<input id="translation-title" maxlength="200"/></label><label>摘要<textarea id="translation-summary"></textarea></label><div class="translation-split"><label>正文<textarea id="translation-body"></textarea></label><div><p id="translation-preview-status" role="status">实时预览 · 自动更新</p><iframe id="translation-preview-frame" title="英文实时预览" sandbox="allow-scripts"></iframe></div></div><p id="translation-save-status" role="status">译文草稿自动保存 · 停止输入3秒后保存</p><p><button id="translation-save">保存译文草稿</button> <button id="translation-approve">批准所选版本</button> <button id="translation-toggle">${head?.publication_state === 'disabled' ? '启用' : '禁用'}英文发布</button></p><details id="translation-job-state"><summary>翻译任务与英文上线记录</summary><button id="translation-jobs-refresh" type="button">刷新任务状态</button><div id="translation-job-list"></div><div id="translation-publication-list"></div></details>`,
+    `<h2>英文译文 · ${esc(sourceTitle)}</h2><p>当前源版本 ${state.source?.source_revision || 0} · <span id="translation-head">head ${head?.translation_revision || 0}</span> · ${esc(head?.publication_state || '尚无译文')}</p><label>历史版本<select id="translation-version"><option value="">新修订</option>${versions.map((v) => `<option value="${v.version_id}">#${v.version_id} · ${esc(v.author)} ${String(v.version_id) === String(head?.approved_version_id) ? '· 已批准' : ''}</option>`).join('')}</select></label><p id="translation-source" role="status"></p><label>标题<input id="translation-title" maxlength="200"/></label><label>摘要<textarea id="translation-summary"></textarea></label><div class="translation-split"><label>正文<textarea id="translation-body"></textarea></label><div><p id="translation-preview-status" role="status">实时预览 · 自动更新</p><iframe id="translation-preview-frame" title="英文实时预览" sandbox="allow-scripts"></iframe></div></div><p id="translation-save-status" role="status">译文草稿自动保存 · 停止输入3秒后保存</p><p><button id="translation-save">保存译文草稿</button> <button id="translation-approve">批准所选版本</button> <button id="translation-toggle">${head?.publication_state === 'disabled' ? '启用' : '禁用'}英文发布</button></p><details id="translation-job-state"><summary>翻译任务与英文上线记录</summary><button id="translation-jobs-refresh" type="button">刷新任务状态</button><div id="translation-job-list"></div><div id="translation-publication-list"></div></details>`,
     {
       beforeClose: () => {
         if (inflight) {
@@ -942,6 +943,7 @@ async function translationDialog() {
         clearTimeout(timer);
         live.dispose();
         translationDirty = false;
+        afterClose?.();
       },
     },
   );
@@ -959,6 +961,8 @@ async function translationDialog() {
     const version = versions.find((v) => String(v.version_id) === String(id));
     for (const k of ['title', 'summary', 'body'])
       node.querySelector('#translation-' + k).value = version?.[k] || '';
+    node.querySelector('#translation-source').textContent = version
+      ? `译自源版本 ${version.source_revision} · ${isTranslationOutdated(version, state.source) ? '原文已改，请重新核对' : '与当前原文一致'}` : '';
     select.value = version ? String(version.version_id) : '';
     selectedVersion = select.value;
     savedSignature = signature();
@@ -1005,6 +1009,8 @@ async function translationDialog() {
           version_id: result.versionId,
           content_digest: result.digest,
           author: 'human:admin',
+          source_revision: state.source.source_revision,
+          source_hash: state.source.source_hash,
           ...values,
         };
         versions.unshift(version);
@@ -1016,6 +1022,7 @@ async function translationDialog() {
         select.insertBefore(option, select.options[1] || null);
         select.value = result.versionId;
         selectedVersion = select.value;
+        node.querySelector('#translation-source').textContent = `译自源版本 ${version.source_revision} · 与当前原文一致`;
         node.querySelector('#translation-head').textContent = 'head ' + result.revision;
         status.textContent =
           '译文草稿已' + (manual ? '保存' : '自动保存') + ' · ' + new Date().toLocaleTimeString();
@@ -1090,7 +1097,7 @@ async function translationDialog() {
       digest: version.content_digest,
     });
     node.close();
-    await translationDialog();
+    await translationDialog(cid, sourceTitle, afterClose);
     announce('已批准；仍需构建与上线观察');
   });
   on('#translation-toggle', 'click', async () => {
@@ -1102,7 +1109,7 @@ async function translationDialog() {
       publicationState: head?.publication_state === 'disabled' ? 'enabled' : 'disabled',
     });
     node.close();
-    await translationDialog();
+    await translationDialog(cid, sourceTitle, afterClose);
   });
   loadVersion(head?.draft_version_id || head?.approved_version_id || '');
 }
@@ -1132,7 +1139,10 @@ async function init() {
       location.assign('/login/');
     });
     if (page === 'moments') await mountMoments({ root: app, api, announce, setDirty: value => { dirty = value; }, setSaving: value => { savingPromise = value; } });
-  else if (page === 'settings') await settings();
+    else if (page === 'translations') {
+      await mountTranslationList({ root: app, api, esc, announce,
+        open: (row, afterClose) => translationDialog(row.cid, row.title, afterClose) });
+    } else if (page === 'settings') await settings();
     else await editor();
   } catch (e) {
     if (e.status === 401) location.assign('/login/');

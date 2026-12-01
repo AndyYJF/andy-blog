@@ -1,6 +1,7 @@
 import { managedPageKind, readManagedPage } from '../../../../scripts/lib/managed-pages.js';
 import { getWorkingDraft, saveWorkingDraft, publishWorkingDraft, discardWorkingDraft, listLegacyDrafts, importLegacyDraft } from '../../lib/working-drafts.js';
 import { bulkContent } from '../../lib/bulk-content.js';
+import { listTranslations } from '../../lib/translation-list.js';
 import { listContent } from '../../lib/content-list.js';
 import { listMoments, getMoment, saveMoment, deleteMoment } from '../../lib/moments.js';
 import { database } from '../../lib/db.js';
@@ -67,6 +68,7 @@ export async function ALL(ctx) {
       'content/revisions',
       'metas/list',
       'media/list',
+      'translation/list',
       'translation/get',
       'publish/status',
       'preview/formal/status',
@@ -213,6 +215,8 @@ export async function ALL(ctx) {
     else if (key === 'metas/merge' && post) result = await mergeTags(db, body);
     else if (key === 'metas/delete' && post)
       result = await deleteMeta(db, body.mid, body.expectedRevision);
+    else if (key === 'translation/list' && !post)
+      result = await listTranslations(db, Object.fromEntries(url.searchParams));
     else if (key === 'translation/get' && !post)
       result = await translationState(db, url.searchParams.get('cid'));
     else if (key === 'translation/save' && post) result = await saveTranslation(db, body);

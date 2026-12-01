@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import { enqueueDuePublications } from './content.js';
 import crypto from 'node:crypto';
+import { compensatePublish, markOutboxAccepted, markOutboxRetry } from '../../../scripts/lib/i18n-store.js';
 import { transaction, requireAuthoring, HttpError } from './db.js';
 import { unixNow } from './security.js';
 export async function claimPublish(db, owner, { leaseSeconds = 60 } = {}) {
@@ -40,7 +41,10 @@ export async function finishPublish(db, event, { accepted = false, error = '' } 
   );
   return r.affectedRows === 1;
 }
-export async function sendPublish(event, { url, secret, internalOrigin, fetchImpl = fetch, timeout = 5000 }) {
+export function sendPublish(event, config) {
+  return sendRebuild({ cms: { eventId: String(event.event_id), changeId: String(event.change_id) } }, config);
+}
+async function sendRebuild(target, { url, secret, internalOrigin, fetchImpl = fetch, timeout = 5000 }) {
   const endpoint = new URL(url);
   let trustedInternal = false;
   if (internalOrigin) {
@@ -65,7 +69,7 @@ export async function sendPublish(event, { url, secret, internalOrigin, fetchImp
       event: 'cms-content-changed',
       ts: unixNow(),
       nonce: crypto.randomBytes(16).toString('hex'),
-      cms: { eventId: String(event.event_id), changeId: String(event.change_id) },
+      ...target,
     }),
     signature = `sha256=${crypto.createHmac('sha256', secret).update(raw).digest('hex')}`;
   const response = await fetchImpl(endpoint, {
@@ -109,6 +113,36 @@ export async function dispatchPublish(db, config) {
     await finishPublish(db, event, { error: e.message });
     return { sent: true, accepted: false, eventId: String(event.event_id) };
   }
+}
+// Reserve a due event for longer than the HTTP timeout. If the sender dies,
+// the same event becomes eligible again without changing its publication identity.
+export async function dispatchTranslationPublish(db, config) {
+  const event = await transaction(db, async (conn) => {
+    await requireAuthoring(conn);
+    const [[row]] = await conn.query(
+      "SELECT event_id,cid,locale,version_id FROM cms_i18n_publish_outbox WHERE status='pending' AND next_retry_at<=UNIX_TIMESTAMP() ORDER BY next_retry_at,event_id LIMIT 1 FOR UPDATE SKIP LOCKED",
+    );
+    if (row) await conn.query(
+      'UPDATE cms_i18n_publish_outbox SET next_retry_at=UNIX_TIMESTAMP()+60 WHERE event_id=?',
+      [row.event_id],
+    );
+    return row;
+  });
+  if (!event) return { sent: false };
+  try {
+    await sendRebuild({ i18n: { cid: Number(event.cid), locale: event.locale, versionId: Number(event.version_id) } }, config);
+    await markOutboxAccepted(db, 'cms_', event.event_id);
+    return { sent: true, accepted: true, translationEventId: String(event.event_id) };
+  } catch (error) {
+    await markOutboxRetry(db, 'cms_', event.event_id, error.message);
+    return { sent: true, accepted: false, translationEventId: String(event.event_id) };
+  }
+}
+export function reconcileTranslationPublishes(db) {
+  return transaction(db, async (conn) => {
+    await requireAuthoring(conn);
+    return compensatePublish(conn, 'cms_');
+  });
 }
 export async function retryPublish(db, eventId) {
   if (!/^[1-9]\d*$/.test(String(eventId))) throw new HttpError(400, '事件 ID 无效');

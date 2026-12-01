@@ -99,9 +99,9 @@ test('tombstoned moments keep ?p=cid legacy redirects for unattended switch', ()
   assert.match(preserve, /disposition: 'withdrawn'/);
   assert.doesNotMatch(preserve, /disposition: 'gone'/);
   const rebuild = read('host/blog-rebuild-1panel.sh');
-  assert.match(rebuild, /preserve-live-moment-routes\.js/);
-  assert.match(rebuild, /data\/route-map\.json/);
-  assert.match(rebuild, /route-map\.json\.next/);
+  assert.match(rebuild, /release-route-state\.js" attach/);
+  assert.match(read('scripts/release-route-state.js'), /preserveLiveMoments\(snapshot\.routeSeed\.routes/);
+  assert.match(rebuild, /release-route-state\.js" accept/);
 });
 
 test('CDN purge plan includes moments list, rss, detail extras, and previous pages helper', () => {

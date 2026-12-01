@@ -25,6 +25,15 @@ unset BUILDER_SOURCE_REVISION
 unset CMS_DB_HOST CMS_DB_USER CMS_DB_PASSWORD CMS_DB_NAME CMS_READ_DB_HOST CMS_READ_DB_USER CMS_READ_DB_PASSWORD CMS_READ_DB_NAME DB_HOST DB_USER DB_PASSWORD DB_NAME TYPECHO_DB_HOST TYPECHO_RO_DB_USER TYPECHO_RO_DB_PASSWORD TYPECHO_DB_NAME || true
 
 test -f "$SNAPSHOT_JSON"
+if [[ -n "${OFFBOX_SOURCE_REVISION:-}" ]]; then
+  [[ "$OFFBOX_SOURCE_REVISION" =~ ^[0-9a-f]{40}$ ]] || exit 65
+  source_dir="$OFFBOX_ROOT/sources/$OFFBOX_SOURCE_REVISION"
+  [[ "$(cat "$source_dir/.deploy-source-revision")" == "$OFFBOX_SOURCE_REVISION" ]] || exit 65
+  mkdir -p "$OFFBOX_WORK"
+  # Astro and sync write into the working copy. Keep the pinned checkout read-only.
+  rsync -a --delete --exclude=node_modules --exclude=astro/.cache --exclude=astro/public/beoe \
+    --exclude=astro/dist "$source_dir/" "$OFFBOX_WORK/"
+fi
 test -d "$OFFBOX_WORK/scripts"
 test -f "$OFFBOX_WORK/scripts/build-release.sh"
 mkdir -p "$BUILD_LOCK_DIR" "$WWW_ROOT/releases" "$OFFBOX_ROOT/in" "$OFFBOX_ROOT/out" "$OFFBOX_ROOT/state"

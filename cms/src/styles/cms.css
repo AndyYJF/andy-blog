@@ -1,3 +1,22 @@
+.translation-index { max-width: 68rem; margin: 0 auto; }
+.translation-index header, .translation-controls, .translation-pager {
+  display: flex; align-items: end; flex-wrap: wrap; gap: 10px;
+}
+.translation-index header { justify-content: space-between; margin-bottom: 16px; }
+.translation-index h1 { margin: 0; }
+.translation-controls select { width: auto; }
+.translation-rows { list-style: none; margin: 0; padding: 0; }
+.translation-rows li { display: grid; grid-template-columns: minmax(0,1fr) auto auto;
+  align-items: center; gap: 16px; padding: 14px 0; border-bottom: 1px solid var(--line); }
+.translation-rows strong { overflow-wrap: anywhere; }
+.translation-rows small, .translation-versions span { display: block; color: var(--muted); font-size: 13px; }
+.translation-count { color: var(--muted); }
+@media (max-width: 550px) {
+  .translation-rows li { grid-template-columns: minmax(0,1fr) auto; gap: 5px 12px; }
+  .translation-versions { grid-column: 1; }
+  .translation-versions span { display: inline-block; margin-right: 8px; }
+  .translation-rows li button { grid-column: 2; grid-row: 1 / 3; }
+}
 :root {
   font-family:
     system-ui,
@@ -711,6 +730,7 @@ dialog label {
     display: none;
   }
   .app-header nav {
+    flex-wrap: wrap;
     width: 100%;
     margin-left: 0;
     justify-content: space-between;

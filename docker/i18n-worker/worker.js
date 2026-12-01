@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
  * i18n translation worker. Long-running loop; runs in the cms compose project.
- * Translates via Kimi, writes drafts back through the CAS protocol, sends
- * publish outbox events to rebuild-api, and runs both compensation scans.
+ * Generates drafts. The CMS publication process owns approved CMS versions.
+ * Legacy Typecho installations retain an independent webhook loop.
  *
  * Env: DB_HOST DB_PORT DB_USER DB_PASSWORD DB_NAME DB_PREFIX
  *      KIMI_BASE_URL KIMI_MODEL KIMI_API_KEY_FILE
@@ -97,7 +97,7 @@ async function processJob(db, glossary, kimi) {
     const result = await writeBackDraft(db, PREFIX, job, {
       ...draft,
       glossaryVersion: glossary.version,
-      author: `worker:kimi:${kimi.model}`,
+      author: `worker:${new URL(kimi.baseUrl).hostname}:${kimi.model}`,
     });
     console.log(`job ${job.job_id} cid=${job.cid} → ${result.outcome}${result.versionId ? ` version=${result.versionId}` : ''}`);
     return true;
@@ -127,6 +127,20 @@ async function pumpOutbox(db, secret) {
   }
 }
 
+async function runTypechoPublisher(db) {
+  let tick = 0;
+  for (;;) {
+    try {
+      const secret = readSecret(env('WEBHOOK_SECRET_FILE', '/run/secrets/webhook_secret'));
+      await pumpOutbox(db, secret);
+      if (++tick % COMPENSATE_EVERY === 0) await compensatePublish(db, PREFIX);
+    } catch (error) {
+      console.error('Typecho publish loop error:', error.message);
+    }
+    await new Promise((resolve) => setTimeout(resolve, POLL_MS));
+  }
+}
+
 async function main() {
   const mysql = await import('mysql2/promise');
   const db = mysql.createPool({
@@ -143,7 +157,7 @@ async function main() {
     apiKey: readSecret(env('KIMI_API_KEY_FILE')),
     model: env('KIMI_MODEL'),
   };
-  const webhookSecretFile = env('WEBHOOK_SECRET_FILE', '/run/secrets/webhook_secret');
+  if (PREFIX !== 'cms_') void runTypechoPublisher(db);
 
   console.log(`i18n worker ${INSTANCE} up; poll=${POLL_MS}ms model=${kimi.model}`);
   let tick = 0;
@@ -153,13 +167,10 @@ async function main() {
       // Drain everything due before sleeping.
       // eslint-disable-next-line no-await-in-loop
       while (await processJob(db, loadGlossary(), kimi)) { /* keep draining */ }
-      const secret = readSecret(webhookSecretFile);
-      await pumpOutbox(db, secret);
       tick += 1;
       if (tick % COMPENSATE_EVERY === 0) {
         const t = await compensateTranslation(db, PREFIX);
-        const p = await compensatePublish(db, PREFIX);
-        if (t || p) console.log(`compensation: +${t} jobs, +${p} outbox events`);
+        if (t) console.log(`compensation: +${t} jobs`);
       }
     } catch (err) {
       console.error('worker loop error:', err instanceof Error ? err.message : err);

@@ -17,6 +17,9 @@ if [[ -e "$RUNTIME/source-transition.json" ]]; then
   exit 75
 fi
 mkdir -p "$RUNTIME/spool" "$WWW_ROOT/releases" "$CDN_RUNTIME/pending"
+# Manual and systemd invocations share a single writer for the release and route registry.
+exec 8>"$RUNTIME/orchestrator.lock"
+flock -n 8 || exit 75
 
 if [[ -f "$OFFBOX_ENV" ]]; then
   # shellcheck disable=SC1090
@@ -258,6 +261,7 @@ build_via_vps_overlay() {
   set +e
   RELEASE_ID="$(docker compose -f "$COMPOSE_FILE" run --rm --no-TTY \
     -e "SNAPSHOT_EPOCH=$SNAPSHOT_EPOCH" -e "REDIRECT_STATUS=$REDIRECT_STATUS" -e COMMENT_WRITE_MODE=enabled \
+    -v "$COMPOSE_DIR/data:/route-seed:ro" -e ROUTE_SEED_DIR=/route-seed \
     -e WWW_ROOT=/var/www/andy-y.cn builder bash /app/scripts/build-release.sh </dev/null 2> >(progress_pipe))"
   RC=$?
   set -e
@@ -286,12 +290,6 @@ build_via_offbox() {
   fi
   offbox_runtime_ready=1
 
-  # Seed tombstones from live nginx so deleted moments do not shrink query maps.
-  if [[ -f "$COMPOSE_DIR/scripts/preserve-live-moment-routes.js" ]]; then
-    node "$COMPOSE_DIR/scripts/preserve-live-moment-routes.js" \
-      || { echo "preserve-live-moment-routes failed" >&2; exit 65; }
-  fi
-
   SNAPSHOT_JSON="$RUNTIME/snapshot-export.json"
   EXPORT_OVERRIDE="$RUNTIME/compose.export-mem.yml"
   progress_phase snapshot
@@ -309,19 +307,29 @@ build_via_offbox() {
   chmod 0600 "$SNAPSHOT_JSON"
 
   progress_phase sync
-  offbox_rsync -z --delete \
-    --exclude node_modules \
-    --exclude dist \
-    --exclude .git \
-    --exclude runtime \
-    --exclude .env \
-    --exclude secrets \
-    --exclude .planning \
-    --exclude .cursor \
-    --exclude astro/dist \
-    --exclude astro/.cache \
-    --exclude astro/public/beoe \
-    "$COMPOSE_DIR/" "offbox-builder:$OFFBOX_WORK/"
+  node "$COMPOSE_DIR/scripts/release-route-state.js" attach "$COMPOSE_DIR/data" "$SNAPSHOT_JSON"
+  local remote_script="$OFFBOX_WORK/host/offbox-remote-build.sh"
+  if [[ -n "${OFFBOX_SOURCE_REVISION:-}" ]]; then
+    [[ "$OFFBOX_SOURCE_REVISION" =~ ^[0-9a-f]{40}$ ]] || { echo 'invalid offbox source revision' >&2; exit 65; }
+    remote_script="$OFFBOX_ROOT/sources/$OFFBOX_SOURCE_REVISION/host/offbox-remote-build.sh"
+  else
+    # Compatibility for installations still deploying code from the control tree.
+    offbox_rsync -z --delete \
+      --exclude node_modules \
+      --exclude dist \
+      --exclude .git \
+      --exclude runtime \
+      --exclude .env \
+      --exclude backups \
+      --exclude .route-state \
+      --exclude secrets \
+      --exclude .planning \
+      --exclude .cursor \
+      --exclude astro/dist \
+      --exclude astro/.cache \
+      --exclude astro/public/beoe \
+      "$COMPOSE_DIR/" "offbox-builder:$OFFBOX_WORK/"
+  fi
 
   # Preserve the private snapshot mode set before upload.
   offbox_scp -p "$SNAPSHOT_JSON" "offbox-builder:$OFFBOX_ROOT/in/snapshot.json"
@@ -333,7 +341,7 @@ build_via_offbox() {
   set +e
   OFFBOX_PROGRESS_LOCAL=1
   RELEASE_ID="$(
-    offbox_ssh "umask 027; SNAPSHOT_EPOCH='$SNAPSHOT_EPOCH' REDIRECT_STATUS='$REDIRECT_STATUS' COMMENT_WRITE_MODE='enabled' OFFBOX_ROOT='$OFFBOX_ROOT' OFFBOX_WORK='$OFFBOX_WORK' FIXTURE_PATH='$OFFBOX_ROOT/in/snapshot.json' bash '$OFFBOX_WORK/host/offbox-remote-build.sh'" 2> >(progress_pipe)
+    offbox_ssh "umask 027; SNAPSHOT_EPOCH='$SNAPSHOT_EPOCH' REDIRECT_STATUS='$REDIRECT_STATUS' COMMENT_WRITE_MODE='enabled' OFFBOX_ROOT='$OFFBOX_ROOT' OFFBOX_WORK='$OFFBOX_WORK' FIXTURE_PATH='$OFFBOX_ROOT/in/snapshot.json' OFFBOX_SOURCE_REVISION='${OFFBOX_SOURCE_REVISION:-}' bash '$remote_script'" 2> >(progress_pipe)
   )"
   RC=$?
   unset OFFBOX_PROGRESS_LOCAL
@@ -341,23 +349,6 @@ build_via_offbox() {
   [[ $RC -eq 0 ]] || exit "$RC"
   RELEASE_ID="$(printf '%s' "$RELEASE_ID" | tr -d '\r' | grep -E '^[0-9]{8}T[0-9]{6}Z-[0-9a-f]{8}$' | tail -n1)"
   [[ "$RELEASE_ID" =~ ^[0-9]{8}T[0-9]{6}Z-[0-9a-f]{8}$ ]] || exit 66
-  # Persist route maps written during offbox sync back to the VPS control tree.
-  # Releases do not ship data/route-map.json; without this, the next rebuild
-  # re-seeds stale nginx moment redirects and can refuse revive.
-  if offbox_ssh "test -f '$OFFBOX_WORK/data/route-map.json'"; then
-    offbox_scp "offbox-builder:$OFFBOX_WORK/data/route-map.json" "$COMPOSE_DIR/data/route-map.json.next"
-    node -e 'JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"))' \
-      "$COMPOSE_DIR/data/route-map.json.next"
-    mv -f "$COMPOSE_DIR/data/route-map.json.next" "$COMPOSE_DIR/data/route-map.json"
-    chmod 0644 "$COMPOSE_DIR/data/route-map.json"
-  fi
-  if offbox_ssh "test -f '$OFFBOX_WORK/data/meta-route-map.json'"; then
-    offbox_scp "offbox-builder:$OFFBOX_WORK/data/meta-route-map.json" "$COMPOSE_DIR/data/meta-route-map.json.next"
-    node -e 'JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"))' \
-      "$COMPOSE_DIR/data/meta-route-map.json.next"
-    mv -f "$COMPOSE_DIR/data/meta-route-map.json.next" "$COMPOSE_DIR/data/meta-route-map.json"
-    chmod 0644 "$COMPOSE_DIR/data/meta-route-map.json"
-  fi
   progress_emit --status running --phase package --release-id "$RELEASE_ID"
   progress_push
 
@@ -375,6 +366,7 @@ build_via_offbox() {
     test -d "$VERIFY_DIR/$RELEASE_ID"
     assert_safe_extract_tree "$VERIFY_DIR/$RELEASE_ID"
     (cd "$VERIFY_DIR/$RELEASE_ID" && sha256sum -c checksums.sha256 >/dev/null)
+    node "$COMPOSE_DIR/scripts/release-route-state.js" check "$COMPOSE_DIR/data" "$VERIFY_DIR/$RELEASE_ID"
     rm -rf "$VERIFY_DIR" "$LOCAL_TAR"
     return 0
   fi
@@ -393,6 +385,9 @@ write_building
 progress_emit --status running --phase queued --clear-error
 trap 'rc=$?; clear_building; if [[ $rc -ne 0 ]]; then write_failure "$rc"; rearm; fi' EXIT
 
+if [[ "$SKIP_SWITCH" != "1" ]]; then
+  node "$COMPOSE_DIR/scripts/release-route-state.js" recover "$COMPOSE_DIR/data" "$WWW_ROOT"
+fi
 if [[ "$ANDY_BLOG_BUILDER" == "vps-overlay" ]]; then
   build_via_vps_overlay
 elif [[ "$ANDY_BLOG_BUILDER" == "offbox" ]]; then
@@ -418,6 +413,7 @@ LEGACY_OLD_CURRENT="$(readlink "$WWW_ROOT/current")"
 LEGACY_OLD_PREVIOUS="$(readlink "$WWW_ROOT/previous")"
 [[ "$LEGACY_OLD_CURRENT" =~ ^releases/[0-9]{8}T[0-9]{6}Z-[0-9a-f]{8}$ ]]
 [[ "$LEGACY_OLD_PREVIOUS" =~ ^releases/[0-9]{8}T[0-9]{6}Z-[0-9a-f]{8}$ ]]
+node "$COMPOSE_DIR/scripts/release-route-state.js" check "$COMPOSE_DIR/data" "$WWW_ROOT/releases/$RELEASE_ID"
 "$COMPOSE_DIR/host/switch-release-1panel.sh" "$RELEASE_ID"
 if ! COMPOSE_DIR="$COMPOSE_DIR" bash "$COMPOSE_DIR/host/refresh-legacy-maps-1panel.sh" "$WWW_ROOT/releases/$RELEASE_ID/nginx/release-http.conf"; then
   # The map updater restores the vhost on failure. Restore both release pointers
@@ -429,6 +425,7 @@ if ! COMPOSE_DIR="$COMPOSE_DIR" bash "$COMPOSE_DIR/host/refresh-legacy-maps-1pan
   echo 'legacy map update failed; static release pointers restored' >&2
   exit 72
 fi
+node "$COMPOSE_DIR/scripts/release-route-state.js" accept "$COMPOSE_DIR/data" "$WWW_ROOT/releases/$RELEASE_ID"
 printf '%s\n' "$RELEASE_ID" >"$STATE_DIR/last-success-release"
 
 # i18n publish receipt (§10): mark outbox events live + advance the ledger.

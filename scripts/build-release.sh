@@ -140,6 +140,7 @@ node scripts/generate-candidate-nginx.js --release-id "$RELEASE_ID" --out "$STAG
 
 cp -a astro/dist/. "$STAGE/site/"
 cp .cache/manifest.json "$STAGE/manifest.json"
+cp astro/.cache/release-routes.json "$STAGE/route-state.json"
 cp .cache/comment-policy.json "$STAGE/comment-policy.json"
 cp .cache/comment-policy.staging.json "$STAGE/comment-policy.staging.json"
 cp .cache/cdn-purge-plan.json "$STAGE/cdn-purge-plan.json"

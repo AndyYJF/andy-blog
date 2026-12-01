@@ -70,9 +70,7 @@ export function ensureMetaRoute(metaMap, meta, usedIds) {
 
 export function ensureMetaRouteMap(metaMap, metas) {
   const usedIds = new Set(
-    Object.values(metaMap)
-      .filter((entry) => entry.state === 'active')
-      .map((entry) => claimKey(entry.type, entry.routeId)),
+    Object.values(metaMap).map((entry) => claimKey(entry.type, entry.routeId)),
   );
   for (const meta of metas || []) {
     if (meta.type !== 'category' && meta.type !== 'tag') continue;

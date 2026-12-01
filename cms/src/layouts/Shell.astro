@@ -7,7 +7,7 @@ import '../styles/editor-workflow.css';
 const { page = 'editor' } = Astro.props;
 const pageTitles: Record<string, string> = {
   editor: '文章管理', pages: '独立页管理', moments: '闲话', settings: '账户设置',
-  login: '登录', bootstrap: '初始化', recover: '恢复账户',
+  translations: '英文译文', login: '登录', bootstrap: '初始化', recover: '恢复账户',
 };
 const pageTitle = pageTitles[page];
 ---
@@ -31,6 +31,7 @@ const pageTitle = pageTitles[page];
         <a href="/" aria-current={page === 'editor' ? 'page' : undefined}>文章</a>
         <a href="/pages/" aria-current={page === 'pages' ? 'page' : undefined}>独立页</a>
         <a href="/moments/" aria-current={page === 'moments' ? 'page' : undefined}>闲话</a>
+        <a href="/translations/" aria-current={page === 'translations' ? 'page' : undefined}>译文</a>
         <a class="account-link" href="/settings/" aria-current={page === 'settings' ? 'page' : undefined}>账户设置</a>
         <button id="logout" hidden>退出</button>
       </nav>

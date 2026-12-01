@@ -32,6 +32,7 @@ import {
   ensureRouteMap,
 } from './lib/route-allocate.js';
 import { momentDispositionForMissingPublic } from './lib/moment-sync-state.js';
+import { readRouteSeed, validateRouteSeed } from './lib/route-state.js';
 import { readI18nTables } from './lib/i18n-snapshot.js';
 import { selectI18nEntries, buildI18nMarkdown, publicSelectionEntry } from './lib/i18n-select.js';
 
@@ -350,9 +351,12 @@ async function main() {
   const snapshot = await loadSnapshot(epoch);
   const pubs = publicContents(snapshot, epoch);
 
-  const routeMap = await readJson(ROUTE_MAP_PATH, {});
+  const seed = snapshot.routeSeed ?? (process.env.ROUTE_SEED_DIR
+    ? await readRouteSeed(process.env.ROUTE_SEED_DIR) : undefined);
+  if (seed) validateRouteSeed(seed);
+  const routeMap = seed?.routes ?? await readJson(ROUTE_MAP_PATH, {});
   const usedIds = new Set(
-    Object.values(routeMap).filter((e) => e.state === 'active').map((e) => e.routeId),
+    Object.values(routeMap).map((e) => e.routeId),
   );
 
   // Mark missing publics as needing entries; tombstone actives not in public set.
@@ -505,7 +509,7 @@ async function main() {
   }
 
   // Refresh names/sourceSlug, and allocate routes for metas that are new in the snapshot.
-  const metaMap = await readJson(META_ROUTE_MAP_PATH, {});
+  const metaMap = seed?.metaRoutes ?? await readJson(META_ROUTE_MAP_PATH, {});
   ensureMetaRouteMap(metaMap, snapshot.metas || []);
 
   for (const [midStr, meta] of Object.entries(metaMap)) {
@@ -521,6 +525,9 @@ async function main() {
   }
   if (!CONTENT_BACKUP_DIR) {
     await atomicWriteJson(META_ROUTE_MAP_PATH, metaMap);
+    await atomicWriteJson(path.join(CACHE_DIR, 'release-routes.json'), {
+      parent: seed?.parent ?? null, routes: routeMap, metaRoutes: metaMap,
+    });
   }
 
   const sitemapLastmod = {};
@@ -537,11 +544,9 @@ async function main() {
       if (le.kind === 'post') enLastmods.push(iso);
     }
   }
-  if (enLastmods.length) {
-    const maxEn = enLastmods.sort().at(-1);
-    sitemapLastmod['/en/'] = maxEn;
-    sitemapLastmod['/en/posts/'] = maxEn;
-    sitemapLastmod['/en/archive/'] = maxEn;
+  const enIndexLastmod = enLastmods.sort().at(-1) ?? isoFromUnix(epoch);
+  for (const index of ['/en/', '/en/posts/', '/en/archive/']) {
+    sitemapLastmod[index] = enIndexLastmod;
   }
   if (sitemapLastmod['/about/']) sitemapLastmod['/en/about/'] = sitemapLastmod['/about/'];
   if (sitemapLastmod['/friends/']) sitemapLastmod['/en/friends/'] = sitemapLastmod['/friends/'];
@@ -640,6 +645,8 @@ async function main() {
       .sort()
       .at(-1);
     if (meta.discoverable && maxUpdated) sitemapLastmod[meta.canonicalPath] = maxUpdated;
+    // Astro emits an English category page even before its first translation.
+    if (meta.type === 'category') sitemapLastmod['/en' + meta.canonicalPath] ??= maxUpdated ?? isoFromUnix(epoch);
   }
 
   const sitemapExclude = Object.values(metaMap)

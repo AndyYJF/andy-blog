@@ -7,7 +7,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ROUTE_MAP = path.join(ROOT, 'data', 'route-map.json');
@@ -28,14 +28,8 @@ function readLiveMomentRedirects(confPath) {
   return [...byCid.values()];
 }
 
-function main() {
-  const conf = wwwRoot
-    ? path.join(wwwRoot, 'current', 'nginx', 'release-http.conf')
-    : '';
+export function preserveLiveMoments(map, conf) {
   const live = readLiveMomentRedirects(conf);
-  const map = fs.existsSync(ROUTE_MAP)
-    ? JSON.parse(fs.readFileSync(ROUTE_MAP, 'utf8'))
-    : {};
   let added = 0;
   for (const { cid, canonicalPath } of live) {
     const existing = map[cid];
@@ -63,19 +57,13 @@ function main() {
       added += 1;
     }
   }
-  const sorted = Object.fromEntries(
-    Object.entries(map).sort(([a], [b]) => Number(a) - Number(b)),
-  );
-  fs.mkdirSync(path.dirname(ROUTE_MAP), { recursive: true });
-  fs.writeFileSync(ROUTE_MAP, `${JSON.stringify(sorted, null, 2)}\n`);
-  process.stdout.write(
-    `${JSON.stringify({
-      ok: true,
-      liveMomentRedirects: live.length,
-      seededTombstones: added,
-      conf: conf || null,
-    })}\n`,
-  );
+  return {liveMomentRedirects: live.length, seededTombstones: added};
 }
 
-main();
+if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
+  const conf = wwwRoot ? path.join(wwwRoot, 'current/nginx/release-http.conf') : '';
+  const map = JSON.parse(fs.readFileSync(ROUTE_MAP, 'utf8'));
+  const counts = preserveLiveMoments(map, conf);
+  fs.writeFileSync(ROUTE_MAP, JSON.stringify(map, null, 2) + '\n');
+  console.log(JSON.stringify({ok: true, ...counts}));
+}

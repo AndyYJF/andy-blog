@@ -75,10 +75,8 @@ services:
       KIMI_BASE_URL: ${KIMI_BASE_URL:-https://api.moonshot.cn/v1}
       KIMI_MODEL: ${KIMI_MODEL:?set model}
       KIMI_API_KEY_FILE: /run/secrets/kimi
-      WEBHOOK_SECRET_FILE: /run/secrets/rebuild
     volumes:
       - '${KIMI_API_KEY_FILE:?set existing Kimi secret file}:/run/secrets/kimi:ro'
-      - '${CMS_REBUILD_SECRET_FILE:?}:/run/secrets/rebuild:ro'
     networks: [onepanel]
     security_opt: ['no-new-privileges:true']
 networks:
